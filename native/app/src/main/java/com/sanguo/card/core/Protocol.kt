@@ -7,14 +7,23 @@ enum class RespondKind { CARD, BAGUA, PASS }
 data class PlayOption(val cardId: Int, val targets: List<Int>)
 data class RespondOption(val kind: RespondKind, val cardId: Int = -1)
 data class PickOption(val id: String, val label: String)
+data class SkillOption(val id: String, val label: String, val desc: String = "")
 
 sealed interface Request
-data class PlayRequest(val actions: List<PlayOption>, val canEnd: Boolean = true) : Request
+data class PlayRequest(
+    val actions: List<PlayOption>,
+    val canEnd: Boolean = true,
+    val skills: List<SkillOption> = emptyList(),
+) : Request
 data class RespondRequest(
     val need: String,
     val reason: String,
     val dyingId: Int = -1,
     val actions: List<RespondOption>,
+    /** 无懈可击询问上下文：被响应锦囊的使用者 / 目标 / 牌名 */
+    val trickUser: Int = -1,
+    val trickTarget: Int = -1,
+    val trickCard: String = "",
 ) : Request
 data class DiscardRequest(val count: Int, val cards: List<Int>) : Request
 data class PickRequest(val prompt: String, val targetId: Int, val options: List<PickOption>) : Request
@@ -24,6 +33,7 @@ sealed interface Action {
     data class RespondCard(val cardId: Int) : Action
     data class Discard(val cardIds: List<Int>) : Action
     data class Pick(val optionId: String) : Action
+    data class UseSkill(val skillId: String) : Action
     data object EndPlay : Action
     data object Bagua : Action
     data object Pass : Action
@@ -43,6 +53,7 @@ fun encodeAction(a: Action): String = when (a) {
     is Action.RespondCard -> "R:${a.cardId}"
     is Action.Discard -> "D:${a.cardIds.joinToString(",")}"
     is Action.Pick -> "K:${a.optionId}"
+    is Action.UseSkill -> "U:${a.skillId}"
     Action.EndPlay -> "E"
     Action.Bagua -> "B"
     Action.Pass -> "S"
@@ -61,6 +72,7 @@ fun decodeAction(s: String): Action? {
         "R" -> Action.RespondCard(body.toInt())
         "D" -> Action.Discard(if (body.isEmpty()) emptyList() else body.split(',').map { it.toInt() })
         "K" -> Action.Pick(body)
+        "U" -> Action.UseSkill(body)
         "E" -> Action.EndPlay
         "B" -> Action.Bagua
         "S" -> Action.Pass

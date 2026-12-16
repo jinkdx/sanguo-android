@@ -1,0 +1,17 @@
+package com.sanguo.card.core
+
+// 武将与时机构成「时机总线」：引擎在流程的关键节点调用 fire(timing, subject)，
+// 武将在对应 Timing 上挂自己的技能处理；被动数值类技能（咆哮 / 马术）用枚举直接判定。
+
+enum class Timing { DRAW_PHASE, TURN_END, AFTER_DAMAGED, ON_TRICK_USED }
+
+enum class General(val label: String, val hp: Int, val skill: String, val desc: String, val timing: Timing?) {
+    CAOCAO("曹操", 4, "奸雄", "受到伤害后，获得造成伤害的牌；无牌可获时摸一张牌。", Timing.AFTER_DAMAGED),
+    ZHANGFEI("张飞", 4, "咆哮", "出牌阶段使用【杀】不限次数。", null),
+    DIAOCHAN("貂蝉", 3, "闭月", "回合结束时摸一张牌。", Timing.TURN_END),
+    ZHOUYU("周瑜", 3, "英姿", "摸牌阶段多摸一张牌。", Timing.DRAW_PHASE),
+    HUANGGAI("黄盖", 4, "苦肉", "出牌阶段限一次：失去 1 点体力，然后摸两张牌。", null),
+    SIMAYI("司马懿", 3, "反馈", "受到伤害后，获得伤害来源的一张牌。", Timing.AFTER_DAMAGED),
+    MACHAO("马超", 4, "马术", "你计算与其他角色的距离 -1。", null),
+    HUANGYUEYING("黄月英", 3, "集智", "使用非延时锦囊牌时摸一张牌。", Timing.ON_TRICK_USED),
+}

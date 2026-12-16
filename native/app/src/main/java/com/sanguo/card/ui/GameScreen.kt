@@ -68,6 +68,7 @@ import com.sanguo.card.core.PlayerView
 import com.sanguo.card.core.Request
 import com.sanguo.card.core.RespondKind
 import com.sanguo.card.core.RespondRequest
+import com.sanguo.card.core.Role
 import com.sanguo.card.core.suitRank
 import kotlin.math.max
 
@@ -105,6 +106,7 @@ fun GameScreen(vm: GameViewModel) {
     // 每个新请求重置选择状态
     var selected by remember(prompt?.seq) { mutableStateOf<Int?>(null) }
     var multi by remember(prompt?.seq) { mutableStateOf<Set<Int>>(emptySet()) }
+    var skillDetail by remember { mutableStateOf<PlayerView?>(null) }
 
     val allowed: Set<Int> = when (req) {
         is PlayRequest -> req.actions.map { it.cardId }.toSet()
@@ -119,14 +121,14 @@ fun GameScreen(vm: GameViewModel) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
 
             if (state.players.size == 5) {
-                SeatsGrid(state.players, state.currentSeat, state.finished, fx)
+                SeatsGrid(state.players, state.currentSeat, state.finished, fx) { p -> skillDetail = p }
             }
 
             LogBox(state.log, Modifier.weight(1f).padding(horizontal = 10.dp))
 
             if (me != null) {
                 Box {
-                    MeBar(me, Modifier.padding(horizontal = 10.dp))
+                    MeBar(me, Modifier.padding(horizontal = 10.dp)) { skillDetail = me }
                     Box(modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)) { FloatText(fx, 0) }
                 }
                 HandRow(
@@ -162,6 +164,8 @@ fun GameScreen(vm: GameViewModel) {
 
         // 出牌横幅：谁对谁用了什么
         Banner(fx)
+
+        skillDetail?.let { p -> SkillDialog(p) { skillDetail = null } }
 
         if (state.finished) {
             ResultOverlay(state, onRestart = { vm.newGame() }, onHome = { vm.showStart() })
@@ -259,7 +263,7 @@ private fun TopBar(state: GameState, onRestart: () -> Unit, onRules: () -> Unit)
 }
 
 @Composable
-private fun SeatsGrid(players: List<PlayerView>, currentSeat: Int, finished: Boolean, fx: Fx) {
+private fun SeatsGrid(players: List<PlayerView>, currentSeat: Int, finished: Boolean, fx: Fx, onSkill: (PlayerView) -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -267,7 +271,7 @@ private fun SeatsGrid(players: List<PlayerView>, currentSeat: Int, finished: Boo
         players.drop(1).chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { p ->
-                    SeatCard(p, active = p.seat == currentSeat && !finished, fx = fx, modifier = Modifier.weight(1f))
+                    SeatCard(p, active = p.seat == currentSeat && !finished, fx = fx, onSkill = { onSkill(p) }, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -275,7 +279,7 @@ private fun SeatsGrid(players: List<PlayerView>, currentSeat: Int, finished: Boo
 }
 
 @Composable
-private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, modifier: Modifier = Modifier) {
+private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, onSkill: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(10.dp)
     Box(modifier = modifier) {
         Column(
@@ -290,7 +294,11 @@ private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, modifier: Modifier 
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(p.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(6.dp))
+                SkillChip(p.general.skill, onSkill)
+            }
             Text(if (p.revealed) p.role.label else "未知", color = Gold, fontSize = 11.sp)
         }
         Text(hpText(p.hp, p.maxHp), color = Red, fontSize = 13.sp, letterSpacing = 1.sp)
@@ -309,6 +317,54 @@ private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, modifier: Modifier 
         }
         }
         Box(modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 6.dp)) { FloatText(fx, p.id) }
+    }
+}
+
+@Composable
+private fun SkillChip(name: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .background(Color(0xFF3A3324), RoundedCornerShape(4.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    ) {
+        Text(name, color = Gold, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun SkillDialog(p: PlayerView, onClose: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xB3080B0E))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 240.dp)
+                .background(Panel, RoundedCornerShape(14.dp))
+                .border(1.dp, Line, RoundedCornerShape(14.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { }
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
+            Text("${p.name} · ${p.general.label}", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("体力上限 ${p.maxHp}" + if (p.role == Role.LORD) "（${p.general.hp} + 主公 1）" else "", color = Dim, fontSize = 11.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("【${p.general.skill}】", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(p.general.desc, color = Color(0xFFCBD6DF), fontSize = 13.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(16.dp))
+            Btn("知道了", BtnStyle.PRIMARY, tag = "btn-skill-close", onClick = onClose)
+        }
     }
 }
 
@@ -362,7 +418,7 @@ private fun LogBox(log: List<String>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MeBar(me: PlayerView, modifier: Modifier = Modifier) {
+private fun MeBar(me: PlayerView, modifier: Modifier = Modifier, onSkill: () -> Unit = {}) {
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -373,8 +429,10 @@ private fun MeBar(me: PlayerView, modifier: Modifier = Modifier) {
     ) {
         Text(me.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(6.dp))
-        Text("主公", color = Gold, fontSize = 11.sp)
-        Spacer(Modifier.width(10.dp))
+        Text("主公 · ${me.general.label}", color = Gold, fontSize = 11.sp)
+        Spacer(Modifier.width(6.dp))
+        SkillChip(me.general.skill, onSkill)
+        Spacer(Modifier.width(8.dp))
         Text(hpText(me.hp, me.maxHp), color = Red, fontSize = 13.sp, letterSpacing = 1.sp)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -520,6 +578,9 @@ private fun ActionBar(
                     Btn("取消", BtnStyle.GHOST, tag = "btn-cancel") { onCancel() }
                 } else {
                     Text("出牌阶段：点手牌→再点目标", color = Dim, fontSize = 12.sp)
+                }
+                req.skills.forEach { s ->
+                    Btn("发动【${s.label}】", BtnStyle.OK, tag = "btn-skill") { submit(Action.UseSkill(s.id)) }
                 }
                 Btn("结束出牌", BtnStyle.PRIMARY, tag = "btn-end") { submit(Action.EndPlay) }
             }

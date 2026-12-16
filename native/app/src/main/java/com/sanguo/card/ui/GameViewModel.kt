@@ -100,7 +100,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        private const val KEY_SAVE = "save"
+        private const val KEY_SAVE = "save_v4"
         private fun randomSeed() = Random.nextInt(0, 1_000_000)
     }
 }

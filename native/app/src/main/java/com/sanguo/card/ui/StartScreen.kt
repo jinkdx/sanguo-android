@@ -40,35 +40,35 @@ fun StartScreen(hasSave: Boolean, onStart: () -> Unit, onContinue: () -> Unit, o
             .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(8.dp))
         Box(
             modifier = Modifier
-                .width(92.dp)
-                .height(124.dp)
+                .width(80.dp)
+                .height(108.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFFF5EFE2), Color(0xFFDED3BB))))
                 .border(1.dp, Color(0xFFB8A98A), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Text("杀", color = Color(0xFF1C2126), fontSize = 54.sp, fontWeight = FontWeight.Bold)
+            Text("杀", color = Color(0xFF1C2126), fontSize = 46.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Text("三国卡牌", color = TextMain, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
         Spacer(Modifier.height(6.dp))
         Text("单机离线 · 5 人身份局 · 对手全部由 AI 扮演", color = Dim, fontSize = 13.sp)
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
         IntroCard(
             "游戏介绍",
             "这是一款以三国为背景的身份类卡牌游戏。你坐在主公位上，与另外四名玩家同桌，" +
                 "其中一人是忠臣、两人是反贼、一人是内奸。除主公外，所有人的身份都是隐藏的，" +
-                "你需要通过出牌、观察和推理，找出敌人并先一步击败他们。",
+                "每局每位玩家还会随机获得一名武将，拥有各自的体力与技能；你需要通过出牌、观察和推理，找出敌人并先一步击败他们。",
         )
         Spacer(Modifier.height(10.dp))
         IntroCard(
             "怎么操作",
             "点一张手牌，再点目标玩家，最后按绿色按钮打出；没有想出的牌时点「结束出牌」。" +
-                "别人对你出【杀】或【决斗】时，屏幕下方会出现提示，点手牌中的【闪】或【杀】再按「打出」即可响应。",
+                "别人对你出【杀】或【决斗】时，屏幕下方会出现提示，点手牌中的【闪】或【杀】再按「打出」即可响应；有锦囊生效时，手里有【无懈可击】也可以选择抵消。",
         )
         Spacer(Modifier.height(10.dp))
         IntroCard(
@@ -76,7 +76,7 @@ fun StartScreen(hasSave: Boolean, onStart: () -> Unit, onContinue: () -> Unit, o
             "你是主公：消灭全部反贼与内奸即获胜。主公阵亡则反贼获胜；若场上只剩内奸一人，则内奸获胜。",
         )
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(18.dp))
         BigButton(if (hasSave) "继续上局" else "开始对局", Gold, Color(0xFF10151A), if (hasSave) onContinue else onStart)
         if (hasSave) {
             Spacer(Modifier.height(10.dp))

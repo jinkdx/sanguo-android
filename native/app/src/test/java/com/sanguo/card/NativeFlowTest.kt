@@ -8,6 +8,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +40,7 @@ class NativeFlowTest {
     @Test
     fun playAWholeGameThroughUi() {
         rule.waitForIdle()
-        rule.onAllNodesWithText("开始对局")[0].performClick()
+        rule.onNodeWithText("开始对局").performScrollTo().performClick()
         rule.waitForIdle()
         var steps = 0
         var ends = 0

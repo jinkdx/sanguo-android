@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,10 +44,11 @@ class NativeUiTest {
         rule.onNodeWithText("玩法说明").assertExists()
         shot("/tmp/native-shot-home.png")
 
-        rule.onNodeWithText("玩法说明").performClick()
+        rule.onNodeWithText("玩法说明").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("一、身份与目标").assertExists()
         rule.onNodeWithText("三、三种牌").assertExists()
+        rule.onNodeWithText("六、武将技能").assertExists()
         shot("/tmp/native-shot-rules.png")
         rule.onNodeWithText("返回").performClick()
         rule.waitForIdle()

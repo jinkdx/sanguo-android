@@ -24,7 +24,7 @@ private val VALUE: Map<String, Double> = mapOf(
     "桃" to 5.0, "闪" to 4.0, "杀" to 3.0, "无中生有" to 3.5, "八卦阵" to 3.0,
     "决斗" to 2.5, "顺手牵羊" to 2.5, "过河拆桥" to 2.5, "诸葛连弩" to 2.5, "青釭剑" to 2.5,
     "乐不思蜀" to 2.0, "南蛮入侵" to 2.0, "万箭齐发" to 2.0, "桃园结义" to 2.0,
-    "的卢" to 1.5, "赤兔" to 1.5, "闪电" to 1.0,
+    "的卢" to 1.5, "赤兔" to 1.5, "闪电" to 1.0, "无懈可击" to 3.5,
 )
 
 private fun dist(state: GameState, a: PlayerView, b: PlayerView): Int {
@@ -92,7 +92,11 @@ class Ai(private val pacingMs: Long = 0) : Agent {
                 best = a
             }
         }
-        return if (best == null) Action.EndPlay else Action.PlayCard(best.cardId, best.targets)
+        if (best != null) return Action.PlayCard(best.cardId, best.targets)
+        // 没牌可出时考虑卖血摸牌：苦肉（体力 ≥ 2 才用，避免把自己卖进濒死）
+        val kurou = req.skills.firstOrNull { it.id == "苦肉" }
+        if (kurou != null && me.hp >= 2) return Action.UseSkill(kurou.id)
+        return Action.EndPlay
     }
 
     private fun scoreCard(me: PlayerView, name: String, tgt: PlayerView?, state: GameState): Double {
@@ -163,7 +167,29 @@ class Ai(private val pacingMs: Long = 0) : Agent {
             if (h < -0.15) return Action.RespondCard(playable[0].cardId)
             return Action.Pass
         }
+        if (req.need == "无懈可击") {
+            return if (wantNegate(me, req, state)) Action.RespondCard(playable[0].cardId) else Action.Pass
+        }
         return Action.Pass
+    }
+
+    /** 是否值得打出无懈可击：抵消敌人的增益 / 保护盟友不被减益 */
+    private fun wantNegate(me: PlayerView, req: RespondRequest, state: GameState): Boolean {
+        val user = state.players.getOrNull(req.trickUser) ?: return false
+        val target = state.players.getOrNull(req.trickTarget)
+        return when (req.trickCard) {
+            "无中生有" -> hostility(me, user, state) > 0.3
+            "决斗", "过河拆桥", "顺手牵羊", "乐不思蜀" -> {
+                if (target == null || target.id == me.id) false
+                else hostility(me, target, state) < -0.15
+            }
+            "南蛮入侵", "万箭齐发" -> {
+                // 敌人放的全场伤害且自己血少时才无懈
+                val h = hostility(me, user, state)
+                h > 0.25 && me.hp <= 2 && me.hand.none { it.name == if (req.trickCard == "万箭齐发") "闪" else "杀" }
+            }
+            else -> false
+        }
     }
 
     private fun discard(me: PlayerView, req: DiscardRequest): Action {
