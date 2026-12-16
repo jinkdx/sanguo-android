@@ -1,0 +1,62 @@
+package com.sanguo.card
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** 无模拟器的 Compose 渲染验证：首页 → 玩法说明 → 牌桌，断言关键节点并截图落盘 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w390dp-h844dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NativeUiTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun shot(path: String) {
+        rule.runOnUiThread {
+            val decor = rule.activity.window.decorView
+            println("SHOT decor ${decor.width}x${decor.height}")
+            if (decor.width > 0 && decor.height > 0) {
+                val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                decor.draw(Canvas(bmp))
+                File(path).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                println("SHOT saved $path")
+            }
+        }
+    }
+
+    @Test
+    fun startPageThenTable() {
+        rule.waitForIdle()
+        rule.onNodeWithText("三国卡牌").assertExists()
+        rule.onNodeWithText("游戏介绍").assertExists()
+        rule.onNodeWithText("玩法说明").assertExists()
+        shot("/tmp/native-shot-home.png")
+
+        rule.onNodeWithText("玩法说明").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("一、身份与目标").assertExists()
+        rule.onNodeWithText("三、三种牌").assertExists()
+        shot("/tmp/native-shot-rules.png")
+        rule.onNodeWithText("返回").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithText("开始对局").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("结束出牌").assertExists()
+        rule.onNodeWithText("你").assertExists()
+        rule.onNodeWithText("出牌阶段：点手牌→再点目标").assertExists()
+        rule.onNodeWithText("规则").assertExists()
+        shot("/tmp/native-shot.png")
+    }
+}

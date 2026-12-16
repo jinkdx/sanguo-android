@@ -1,0 +1,139 @@
+package com.sanguo.card.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** 玩法说明：全屏滚动页，可从首页或对局中打开 */
+@Composable
+fun RulesScreen(onClose: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("玩法说明", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("返回", color = Gold, fontSize = 14.sp, modifier = Modifier.clickable { onClose() }.padding(6.dp))
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Section("一、身份与目标") {
+                Bullet("主公（你）", "5 点体力，身份公开。目标：消灭所有反贼与内奸。")
+                Bullet("忠臣", "暗中保护主公。主公获胜时忠臣一并获胜。")
+                Bullet("反贼（两人）", "目标是杀死主公，主公阵亡即获胜。")
+                Bullet("内奸", "先帮主公清掉反贼，最后再单独击败主公，才能独享胜利。")
+                P("除主公外，其他玩家阵亡时才会翻开身份。留意谁在打主公、谁在救主公，是判断敌友的关键。")
+            }
+
+            Section("二、一回合的流程") {
+                Bullet("判定阶段", "处理判定区里的延时锦囊，例如【乐不思蜀】【闪电】。")
+                Bullet("摸牌阶段", "摸两张牌。")
+                Bullet("出牌阶段", "任意出牌，但【杀】每回合默认只能出一次（装备【诸葛连弩】后不限）。")
+                Bullet("弃牌阶段", "手牌数不能超过当前体力，超出的部分要弃掉。")
+            }
+
+            Section("三、三种牌") {
+                Bullet("基本牌", "【杀】攻击一名玩家；【闪】抵消【杀】；【桃】仅在濒死时用来回复体力。")
+                Bullet("锦囊牌", "立刻生效并进入弃牌堆。")
+                Trick("决斗", "与目标轮流打出【杀】，先出不来的一方受到 1 点伤害。")
+                Trick("过河拆桥", "弃置一名玩家的一张牌（手牌随机，装备可指定）。")
+                Trick("顺手牵羊", "与拆桥相同，但只能对距离 1 以内的玩家使用，并把牌拿到自己手里。")
+                Trick("无中生有", "摸两张牌。")
+                Trick("南蛮入侵", "所有其他玩家需打出【杀】，否则受到 1 点伤害。")
+                Trick("万箭齐发", "所有其他玩家需打出【闪】，否则受到 1 点伤害。")
+                Trick("桃园结义", "所有存活玩家各回复 1 点体力。")
+                Bullet("延时锦囊", "放在目标玩家的判定区，到其回合的判定阶段才生效。")
+                Trick("乐不思蜀", "判定不为红桃则跳过出牌阶段。")
+                Trick("闪电", "判定为黑桃 2~9 则受到 3 点雷电伤害，否则移动到下家的判定区。")
+                Bullet("装备牌", "放在自己面前持续生效，同类装备会被替换。")
+                Trick("诸葛连弩", "武器，攻击范围 1，出【杀】不限次数。")
+                Trick("青釭剑", "武器，攻击范围 2，出【杀】时无视目标的防具。")
+                Trick("八卦阵", "防具，需要出【闪】时可先判定，红色即视为打出【闪】。")
+                Trick("的卢 / 赤兔", "+1 马让别人到你更远；-1 马让你到别人更近。")
+            }
+
+            Section("四、距离与范围") {
+                P("距离按存活玩家围成的圈计算，两匹马会分别加减 1。空手攻击范围是 1，武器能增加范围。" +
+                    "只有攻击范围内的玩家才能被【杀】指定为目标；【顺手牵羊】固定要求距离 1。")
+            }
+
+            Section("五、濒死与阵亡") {
+                P("体力降到 0 时进入濒死，从你开始按座位顺序，每位玩家都有机会用【桃】把你救回来。" +
+                    "每人救一点，体力回到 1 以上即脱离濒死。无人施救则阵亡，弃掉全部牌并翻开身份。")
+                P("击杀反贼的玩家摸三张牌；主公误杀忠臣要弃光所有手牌和装备，所以出【杀】前先想清楚目标是谁。")
+            }
+
+            Section("六、操作提示") {
+                Bullet("出牌", "点手牌 → 点目标 → 按绿色按钮。随时可按「取消」或「结束出牌」。")
+                Bullet("响应", "被【杀】【决斗】或群体锦囊指定时，下方会提示需要什么牌，点牌后按「打出」，或按「放弃」。")
+                Bullet("弃牌", "手牌超过体力时，点选要弃的牌，选够数量自动弃掉。")
+                Bullet("重开与存档", "右上角「重开」立即开始新局；对局中直接退出也没关系，下次打开可从首页「继续上局」恢复。")
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Text(title, color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(8.dp))
+    content()
+    Spacer(Modifier.height(18.dp))
+}
+
+@Composable
+private fun Bullet(name: String, desc: String) {
+    Row(modifier = Modifier.padding(vertical = 4.dp)) {
+        Text("• ", color = Dim, fontSize = 13.sp)
+        Column {
+            Text(name, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(desc, color = Color(0xFFB9C4CD), fontSize = 13.sp, lineHeight = 20.sp)
+        }
+    }
+}
+
+@Composable
+private fun Trick(name: String, desc: String) {
+    Row(modifier = Modifier.padding(start = 14.dp, top = 2.dp, bottom = 2.dp)) {
+        Text("【$name】", color = Color(0xFFE8D9B0), fontSize = 13.sp)
+        Spacer(Modifier.padding(start = 4.dp))
+        Text(desc, color = Color(0xFFB9C4CD), fontSize = 13.sp, lineHeight = 20.sp)
+    }
+}
+
+@Composable
+private fun P(text: String) {
+    Text(text, color = Color(0xFFB9C4CD), fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(vertical = 4.dp))
+}

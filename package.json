@@ -1,0 +1,15 @@
+{
+  "name": "sanguo-offline",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "三国题材卡牌对战 · 单机离线版（M1 规则内核 + 可玩原型）",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "sim": "node tools/sim.mjs 200",
+    "serve": "node tools/serve.mjs",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npx cap open android",
+    "android:apk": "cd android && ./gradlew assembleDebug"
+  }
+}

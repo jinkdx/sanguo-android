@@ -1,0 +1,12 @@
+{
+  "appId": "com.example.sanguo",
+  "appName": "三国卡牌",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
