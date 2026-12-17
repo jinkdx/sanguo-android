@@ -627,7 +627,7 @@ private fun ResultOverlay(state: GameState, onRestart: () -> Unit, onHome: () ->
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 240.dp)
+                .widthIn(min = 290.dp, max = 330.dp)
                 .background(Panel, RoundedCornerShape(14.dp))
                 .border(1.dp, Line, RoundedCornerShape(14.dp))
                 .padding(horizontal = 30.dp, vertical = 26.dp),
@@ -635,15 +635,58 @@ private fun ResultOverlay(state: GameState, onRestart: () -> Unit, onHome: () ->
         ) {
             Text(if (win) "胜利" else "失败", color = if (win) Gold else Red, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Text(state.winnerText, color = Dim, fontSize = 14.sp)
+            Text(state.winnerText, color = TextMain, fontSize = 14.sp)
             Spacer(Modifier.height(4.dp))
             Text("种子 ${state.seed} · 共 ${state.turn} 个回合", color = Dim, fontSize = 11.sp)
+            Spacer(Modifier.height(12.dp))
+            // 终局身份公开：每个人是什么身份、什么武将、是否存活
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF10151A), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                state.players.forEach { p ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (p.id == 0) "你" else p.name,
+                            color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.width(56.dp),
+                        )
+                        Text(
+                            p.role.label,
+                            color = roleColor(p.role), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.width(44.dp),
+                        )
+                        Text(
+                            "${p.general.label}·${p.general.skill}",
+                            color = Color(0xFFB9C4CD), fontSize = 11.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            if (p.alive) "存活" else "阵亡",
+                            color = if (p.alive) Green else Dim, fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Btn("再来一局", BtnStyle.PRIMARY, tag = "btn-restart", onClick = onRestart)
             Spacer(Modifier.height(8.dp))
             Btn("返回首页", BtnStyle.GHOST, tag = "btn-home", onClick = onHome)
         }
     }
+}
+
+private fun roleColor(role: Role): Color = when (role) {
+    Role.LORD -> Gold
+    Role.LOYAL -> Green
+    Role.REBEL -> Red
+    Role.SPY -> Color(0xFFC58BE8)
 }
 
 private fun hpText(hp: Int, maxHp: Int): String =

@@ -9,9 +9,10 @@
 
 | 版本 | 产物 | 技术 |
 |---|---|---|
-| **原生版 v0.4.0（推荐）** | `dist-apk/sanguo-card-native-v0.4.0.apk`（6.2 MB） | Kotlin + Jetpack Compose，不依赖 WebView |
+| **原生版 v0.4.1（推荐）** | `dist-apk/sanguo-card-native-v0.4.1.apk`（6.2 MB） | Kotlin + Jetpack Compose，不依赖 WebView |
 | WebView 版 v0.1.0 | `dist-apk/sanguo-card-v0.1.0.apk`（77 KB） | 单文件 HTML 套 WebView 壳 |
-| 原生版 v0.3.0（旧） | `dist-apk/sanguo-card-native-v0.3.0.apk`（6.2 MB） | v0.4.0 可直接覆盖安装 |
+| 原生版 v0.4.0（旧） | `dist-apk/sanguo-card-native-v0.4.0.apk`（6.2 MB） | v0.4.1 可直接覆盖安装 |
+| 原生版 v0.3.0（旧） | `dist-apk/sanguo-card-native-v0.3.0.apk`（6.2 MB） | 同上 |
 | 原生版 v0.2.0（旧） | `dist-apk/sanguo-card-native-v0.2.0.apk`（5.8 MB） | 同上 |
 
 两版包名相同（`com.sanguo.card`）但签名不同：**装原生版前先卸载旧的 WebView 版**，否则会报「应用未安装」。
@@ -59,6 +60,11 @@ JAVA_HOME=~/jdk/jdk-17.0.21.1+2 ANDROID_HOME=~/android-sdk ./gradlew assembleRel
 # NativeUiTest：Robolectric 启动 MainActivity，首页 → 玩法说明 → 牌桌，断言关键节点并截图
 # NativeFlowTest：只点界面按钮，从首页「开始对局」一路打到结算弹层
 ```
+
+### v0.4.1 修复
+
+- 终局亮身份：对局结束时公开全部玩家的身份（包括存活者），牌桌上的座位卡也会把「未知」翻成真实身份
+- 结算弹层新增身份表：每一行是「玩家 / 身份 / 武将·技能 / 存活或阵亡」，主公金色、忠臣绿色、反贼红色、内奸紫色
 
 ### v0.4.0 新增（M2：时机总线 + 无懈可击 + 武将技能）
 

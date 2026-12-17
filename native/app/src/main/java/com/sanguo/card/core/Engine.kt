@@ -146,6 +146,8 @@ class Game(val seed: Int, private val agents: List<Agent>) {
             takeTurn(p)
         }
         finished = true
+        // 终局亮身份：结算时所有人（含存活者）的身份与武将全部公开
+        for (pl in players) pl.revealed = true
         log("对局结束：$winnerText")
         emit(if (winner == "lord") "win" else "lose", winnerText)
         sync()
