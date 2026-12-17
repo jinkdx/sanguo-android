@@ -5,17 +5,29 @@ package com.sanguo.card.core
 
 enum class Timing { DRAW_PHASE, TURN_END, AFTER_DAMAGED, ON_TRICK_USED }
 
-enum class General(val label: String, val hp: Int, val skill: String, val desc: String, val timing: Timing?) {
+enum class General(
+    val label: String,
+    val hp: Int,
+    val skill: String,
+    val desc: String,
+    val timing: Timing?,
+    val skill2: String = "",
+    val desc2: String = "",
+) {
     CAOCAO("曹操", 4, "奸雄", "受到伤害后，获得造成伤害的牌；无牌可获时摸一张牌。", Timing.AFTER_DAMAGED),
     ZHANGFEI("张飞", 4, "咆哮", "出牌阶段使用【杀】不限次数。", null),
     DIAOCHAN("貂蝉", 3, "闭月", "回合结束时摸一张牌。", Timing.TURN_END),
     ZHOUYU("周瑜", 3, "英姿", "摸牌阶段多摸一张牌。", Timing.DRAW_PHASE),
     HUANGGAI("黄盖", 4, "苦肉", "出牌阶段限一次：失去 1 点体力，然后摸两张牌。", null),
-    SIMAYI("司马懿", 3, "反馈", "受到伤害后，获得伤害来源的一张牌。", Timing.AFTER_DAMAGED),
+    SIMAYI("司马懿", 3, "反馈", "受到伤害后，获得伤害来源的一张牌。", Timing.AFTER_DAMAGED,
+        "鬼才", "在任意角色的判定牌生效前，你可以打出一张手牌代替之。"),
     MACHAO("马超", 4, "马术", "你计算与其他角色的距离 -1。", null),
     HUANGYUEYING("黄月英", 3, "集智", "使用非延时锦囊牌时摸一张牌。", Timing.ON_TRICK_USED),
     GUANYU("关羽", 4, "武圣", "你可以将一张红色手牌当【杀】使用或打出。", null),
     ZHAOYUN("赵云", 4, "龙胆", "你可以将【杀】当【闪】、【闪】当【杀】使用或打出。", null),
+    LUBU("吕布", 4, "无双", "你使用【杀】时，目标需依次打出两张【闪】；你使用【决斗】时，对手每次需打出两张【杀】。", null),
+    XUCHU("许褚", 4, "裸衣", "摸牌阶段少摸一张牌，本回合你使用【杀】或【决斗】造成的伤害 +1。", null),
+    HUATUO("华佗", 3, "急救", "你的回合外，你可以将一张红色手牌当【桃】使用。", null),
 }
 
 /** 对局难度：影响 AI 的推断方式与是否肯下重手 */

@@ -300,6 +300,10 @@ private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, onSkill: () -> Unit
                 Text(p.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(6.dp))
                 SkillChip(p.general.skill, onSkill)
+                if (p.general.skill2.isNotEmpty()) {
+                    Spacer(Modifier.width(4.dp))
+                    SkillChip(p.general.skill2, onSkill)
+                }
             }
             Text(if (p.revealed) p.role.label else "未知", color = Gold, fontSize = 11.sp)
         }
@@ -309,6 +313,7 @@ private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, onSkill: () -> Unit
             buildString {
                 append("手牌 ${p.hand.size}")
                 if (equips.isNotEmpty()) append(" · ").append(equips)
+                if (p.chained) append(" · 连环中")
             },
             color = Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
@@ -364,6 +369,12 @@ private fun SkillDialog(p: PlayerView, onClose: () -> Unit) {
             Text("【${p.general.skill}】", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(p.general.desc, color = Color(0xFFCBD6DF), fontSize = 13.sp, lineHeight = 20.sp)
+            if (p.general.skill2.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("【${p.general.skill2}】", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(p.general.desc2, color = Color(0xFFCBD6DF), fontSize = 13.sp, lineHeight = 20.sp)
+            }
             Spacer(Modifier.height(16.dp))
             Btn("知道了", BtnStyle.PRIMARY, tag = "btn-skill-close", onClick = onClose)
         }
@@ -378,6 +389,17 @@ private fun JudgeChip(name: String) {
             .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
         Text(name, color = Gold, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun ChainChip() {
+    Box(
+        modifier = Modifier
+            .background(Color(0xFF4A2E1E), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    ) {
+        Text("连环", color = Color(0xFFFFB37A), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -434,12 +456,17 @@ private fun MeBar(me: PlayerView, modifier: Modifier = Modifier, onSkill: () -> 
         Text("主公 · ${me.general.label}", color = Gold, fontSize = 11.sp)
         Spacer(Modifier.width(6.dp))
         SkillChip(me.general.skill, onSkill)
+        if (me.general.skill2.isNotEmpty()) {
+            Spacer(Modifier.width(4.dp))
+            SkillChip(me.general.skill2, onSkill)
+        }
         Spacer(Modifier.width(8.dp))
         Text(hpText(me.hp, me.maxHp), color = Red, fontSize = 13.sp, letterSpacing = 1.sp)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             me.equips.values.filterNotNull().forEach { EquipChip(it.name) }
             me.judgeZone.forEach { JudgeChip(it.name) }
+            if (me.chained) ChainChip()
         }
     }
 }
@@ -563,22 +590,33 @@ private fun ActionBar(
 
             is PlayRequest -> {
                 val card = selected?.let { id -> me.hand.firstOrNull { it.uid == id } }
-                val opts = if (selected != null) req.actions.filter { it.cardId == selected } else emptyList()
-                // (目标, 转化牌名) 去重；转化牌如关羽红牌当【杀】、赵云【闪】当【杀】
-                val targetOpts = opts.flatMap { o -> o.targets.map { it to o.asName } }.distinct()
+                val opts = if (selected != null) req.actions.filter { it.cardId == selected && !it.recast } else emptyList()
+                val recast = if (selected != null) req.actions.any { it.cardId == selected && it.recast } else false
+                // (目标列表, 转化牌名) 去重；借刀杀人有两个目标：持有武器者 + 被指定出杀者
+                val targetOpts = opts.filter { it.targets.isNotEmpty() }.map { it.targets to it.asName }.distinct()
+                val zeroOpts = opts.filter { it.targets.isEmpty() }.map { it.asName }.distinct()
 
-                if (selected != null && card != null && opts.isNotEmpty()) {
+                if (selected != null && card != null && (opts.isNotEmpty() || recast)) {
                     if (targetOpts.isEmpty()) {
-                        val asName = opts.first().asName
-                        val label = if (asName.isNotEmpty()) "使用【${card.name}】当【${asName}】" else "使用【${card.name}】"
-                        Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.PlayCard(selected, emptyList(), asName)) }
+                        zeroOpts.forEach { asName ->
+                            val label = if (asName.isNotEmpty()) "使用【${card.name}】当【${asName}】" else "使用【${card.name}】"
+                            Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.PlayCard(selected, emptyList(), asName)) }
+                        }
                     } else {
-                        targetOpts.forEach { (tid, asName) ->
-                            val nm = state.players.getOrNull(tid)?.name ?: "?"
-                            val label = if (asName.isNotEmpty()) "→ $nm（当【${asName}】）" else "→ $nm"
-                            Btn(label, BtnStyle.TARGET, tag = "btn-target") {
-                                submit(Action.PlayCard(selected, listOf(tid), asName))
+                        targetOpts.forEach { (tids, asName) ->
+                            val label = when {
+                                tids.size >= 2 -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"} 对 ${state.players.getOrNull(tids[1])?.name ?: "?"} 出【杀】"
+                                asName.isNotEmpty() -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"}（当【${asName}】）"
+                                else -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"}"
                             }
+                            Btn(label, BtnStyle.TARGET, tag = "btn-target") {
+                                submit(Action.PlayCard(selected, tids, asName))
+                            }
+                        }
+                    }
+                    if (recast) {
+                        Btn("重铸【${card.name}】（弃置并摸一张）", BtnStyle.OK, tag = "btn-recast") {
+                            submit(Action.Recast(selected))
                         }
                     }
                     Btn("取消", BtnStyle.GHOST, tag = "btn-cancel") { onCancel() }
@@ -673,7 +711,7 @@ private fun ResultOverlay(state: GameState, onRestart: () -> Unit, onHome: () ->
                             modifier = Modifier.width(44.dp),
                         )
                         Text(
-                            "${p.general.label}·${p.general.skill}",
+                            "${p.general.label}·${p.general.skill}" + if (p.general.skill2.isNotEmpty()) "/${p.general.skill2}" else "",
                             color = Color(0xFFB9C4CD), fontSize = 11.sp,
                             modifier = Modifier.weight(1f),
                         )

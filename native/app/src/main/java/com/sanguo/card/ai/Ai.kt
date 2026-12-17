@@ -29,6 +29,7 @@ private val VALUE: Map<String, Double> = mapOf(
     "决斗" to 2.5, "顺手牵羊" to 2.5, "过河拆桥" to 2.5, "诸葛连弩" to 2.5, "青釭剑" to 2.5,
     "乐不思蜀" to 2.0, "南蛮入侵" to 2.0, "万箭齐发" to 2.0, "桃园结义" to 2.0,
     "的卢" to 1.5, "赤兔" to 1.5, "闪电" to 1.0, "无懈可击" to 3.5,
+    "借刀杀人" to 2.2, "五谷丰登" to 2.0, "铁索连环" to 1.2, "火攻" to 2.4,
 )
 
 private fun dist(state: GameState, a: PlayerView, b: PlayerView): Int {
@@ -209,25 +210,31 @@ class Ai(
         var bestScore = 0.9
         for (a in req.actions) {
             val card = me.hand.firstOrNull { it.uid == a.cardId } ?: continue
-            val tgt = a.targets.firstOrNull()?.let { ctx.state.players[it] }
+            // 重铸（铁索连环）：弃掉换一张，稳定小赚
+            if (a.recast) {
+                if (1.8 > bestScore) { bestScore = 1.8; best = a }
+                continue
+            }
+            val targets = a.targets.mapNotNull { ctx.state.players.getOrNull(it) }
             // 转化牌按转化后的牌名估值（武圣 / 龙胆 当【杀】）
             val effName = a.asName.ifEmpty { card.name }
-            val score = scoreCard(ctx, effName, tgt)
+            val score = scoreCard(ctx, effName, targets)
             if (score > bestScore) {
                 bestScore = score
                 best = a
             }
         }
-        if (best != null) return Action.PlayCard(best.cardId, best.targets, best.asName)
+        if (best != null) return if (best.recast) Action.Recast(best.cardId) else Action.PlayCard(best.cardId, best.targets, best.asName)
         // 没牌可出时考虑卖血摸牌：苦肉（简单难度只在高血量时用，普通/困难血 ≥ 2 就用）
         val kurou = req.skills.firstOrNull { it.id == "苦肉" }
         if (kurou != null && me.hp >= if (difficulty == Difficulty.EASY) 3 else 2) return Action.UseSkill(kurou.id)
         return Action.EndPlay
     }
 
-    private fun scoreCard(ctx: Ctx, name: String, tgt: PlayerView?): Double {
+    private fun scoreCard(ctx: Ctx, name: String, targets: List<PlayerView>): Double {
         val me = ctx.me
         val state = ctx.state
+        val tgt = targets.firstOrNull()
         val h = if (tgt != null) hostile(ctx, tgt) else 0.0
         val others = state.players.filter { it.alive && it.id != me.id }
 
@@ -275,6 +282,27 @@ class Ai(
                 }
                 s
             }
+            "借刀杀人" -> {
+                val holder = targets.getOrNull(0) ?: return 0.0
+                val victim = targets.getOrNull(1) ?: return 0.0
+                val hv = hostile(ctx, victim)
+                if (hv < -0.1) return -5.0
+                1.8 + hv * 2.4 - hostile(ctx, holder) * 0.4
+            }
+            "五谷丰登" -> {
+                val allies = others.count { hostile(ctx, it) < -0.2 }
+                val enemies = others.count { hostile(ctx, it) > 0.2 }
+                3.0 + 1.2 * (allies - enemies)
+            }
+            "铁索连环" -> {
+                if (tgt == null) 0.0
+                else if (tgt.chained) -3.0
+                else if (h > 0.15) 2.4 + h * 1.2 else -1.0
+            }
+            "火攻" -> {
+                if (tgt == null || tgt.hand.isEmpty()) 0.0
+                else if (h > 0.1) 2.4 + h * 3 else -4.0
+            }
             "乐不思蜀" -> if (tgt == null) 0.0 else if (h > 0.2) 2.5 + h * 3 else -4.0
             "闪电" -> 0.6
             "诸葛连弩" -> if (me.equips[Slot.WEAPON] != null) 3.5 else 4.5
@@ -297,16 +325,37 @@ class Ai(
         }
         if (req.need == "杀") {
             val a = playable[0]
+            // 借刀杀人：被要求对某人出【杀】，先看值不值得打、值不值得保武器
+            if (req.trickCard == "借刀杀人") {
+                val victim = state.players.getOrNull(req.trickTarget) ?: return Action.Pass
+                val hv = hostile(ctx, victim)
+                if (hv > 0.25) return Action.RespondCard(a.cardId, a.asName)
+                val weapon = me.equips[Slot.WEAPON]
+                if (weapon != null && hv > -0.1) return Action.Pass // 宁可交出武器也不误伤友军
+                return Action.RespondCard(a.cardId, a.asName)
+            }
             return Action.RespondCard(a.cardId, a.asName)
         }
         if (req.need == "桃") {
+            val a = playable[0]
             val dying = state.players.getOrNull(req.dyingId) ?: return Action.Pass
             val h = hostile(ctx, dying)
-            if (dying.id == me.id) return Action.RespondCard(playable[0].cardId)
+            if (dying.id == me.id) return Action.RespondCard(a.cardId, a.asName)
             if (difficulty == Difficulty.EASY) return Action.Pass // 简单难度只救自己
             val threshold = if (difficulty == Difficulty.HARD) -0.05 else -0.15
-            if (h < threshold) return Action.RespondCard(playable[0].cardId)
+            if (h < threshold) return Action.RespondCard(a.cardId, a.asName)
             return Action.Pass
+        }
+        if (req.need == "弃牌") {
+            // 火攻：是否弃同花色牌造成伤害
+            val target = state.players.getOrNull(req.trickTarget) ?: return Action.Pass
+            if (difficulty == Difficulty.EASY) return Action.Pass
+            return if (hostile(ctx, target) > 0.15) Action.RespondCard(playable[0].cardId) else Action.Pass
+        }
+        if (req.need == "改判") {
+            if (difficulty == Difficulty.EASY) return Action.Pass // 简单难度不用鬼才
+            val pick = judgeCardChoice(ctx, req)
+            return if (pick != null) Action.RespondCard(pick.uid) else Action.Pass
         }
         if (req.need == "无懈可击") {
             if (difficulty == Difficulty.EASY) return Action.Pass // 简单难度不会用无懈可击
@@ -326,7 +375,7 @@ class Ai(
         val allyThreshold = if (hard) -0.05 else -0.15
         return when (req.trickCard) {
             "无中生有" -> hostile(ctx, user) > goodThreshold
-            "决斗", "过河拆桥", "顺手牵羊", "乐不思蜀" -> {
+            "决斗", "过河拆桥", "顺手牵羊", "乐不思蜀", "借刀杀人", "火攻" -> {
                 if (target == null || target.id == me.id) false
                 else hostile(ctx, target) < allyThreshold
             }
@@ -345,10 +394,51 @@ class Ai(
     }
 
     private fun pick(ctx: Ctx, req: PickRequest): Action {
+        // 五谷丰登：亮出的牌按价值挑最好的
+        if (req.options.any { it.cardName.isNotEmpty() }) {
+            val best = req.options.maxByOrNull { VALUE[it.cardName] ?: 2.0 } ?: req.options[0]
+            return Action.Pick(best.id)
+        }
         val tgt = ctx.state.players[req.targetId]
         val equip = req.options.firstOrNull { it.id != "hand" }
         val h = hostile(ctx, tgt)
         if (equip != null && (h > 0 || req.options.size == 1)) return Action.Pick(equip.id)
         return Action.Pick(req.options[0].id)
+    }
+
+    /** 【鬼才】改判：判断当前判定结果对友方是否有利，不利则从手牌里挑一张合适的替换 */
+    private fun judgeCardChoice(ctx: Ctx, req: RespondRequest): com.sanguo.card.core.Card? {
+        val me = ctx.me
+        val owner = ctx.state.players.getOrNull(req.trickTarget) ?: return null
+        val ally = hostile(ctx, owner) < 0
+        val suit = req.judgeSuit
+        val rank = req.judgeRank
+        val isHeart = suit == "HEART"
+        val isRed = suit == "HEART" || suit == "DIAMOND"
+        val isSpadeBad = suit == "SPADE" && rank in 2..9
+
+        // want(card) 返回这张牌是否满足期望；good 表示当前判定已经满足期望
+        val want: (com.sanguo.card.core.Card) -> Boolean
+        val good: Boolean
+        when (req.trickCard) {
+            "八卦阵" -> {
+                // 友方想要红色生效，敌方想要黑色失效
+                good = isRed == ally
+                want = { c -> c.suit.red == ally }
+            }
+            "乐不思蜀" -> {
+                // 友方想要红桃以免跳过出牌，敌方想要非红桃
+                good = isHeart == ally
+                want = { c -> (c.suit == com.sanguo.card.core.Suit.HEART) == ally }
+            }
+            "闪电" -> {
+                // 友方想避开黑桃 2~9，敌方想命中
+                good = isSpadeBad != ally
+                want = { c -> (c.suit == com.sanguo.card.core.Suit.SPADE && c.rank in 2..9) == !ally }
+            }
+            else -> return null
+        }
+        if (good) return null
+        return me.hand.filter(want).minByOrNull { VALUE[it.name] ?: 2.0 }
     }
 }

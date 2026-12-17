@@ -1,6 +1,6 @@
 package com.sanguo.card.core
 
-// 牌堆定义：与 JS 原型完全一致的 90 张牌
+// 牌堆定义：v0.6.0 起 104 张（93 张基础牌 + 借刀杀人/五谷丰登/铁索连环/火攻 扩展锦囊）
 
 enum class Suit(val symbol: String, val red: Boolean) {
     SPADE("♠", false), HEART("♥", true), CLUB("♣", false), DIAMOND("♦", true)
@@ -26,6 +26,10 @@ val META: Map<String, CardMeta> = mapOf(
     "万箭齐发" to CardMeta(CardKind.TRICK),
     "桃园结义" to CardMeta(CardKind.TRICK),
     "无懈可击" to CardMeta(CardKind.TRICK),
+    "借刀杀人" to CardMeta(CardKind.TRICK),
+    "五谷丰登" to CardMeta(CardKind.TRICK),
+    "铁索连环" to CardMeta(CardKind.TRICK),
+    "火攻" to CardMeta(CardKind.TRICK),
     "乐不思蜀" to CardMeta(CardKind.DELAYED),
     "闪电" to CardMeta(CardKind.DELAYED),
     "诸葛连弩" to CardMeta(CardKind.EQUIP, Slot.WEAPON, range = 1),
@@ -61,6 +65,7 @@ private val PLAN: List<Pair<String, Int>> = listOf(
     "杀" to 30, "闪" to 15, "桃" to 8,
     "决斗" to 3, "过河拆桥" to 6, "顺手牵羊" to 5, "无中生有" to 4,
     "南蛮入侵" to 3, "万箭齐发" to 1, "桃园结义" to 1, "无懈可击" to 3,
+    "借刀杀人" to 2, "五谷丰登" to 2, "铁索连环" to 4, "火攻" to 3,
     "乐不思蜀" to 3, "闪电" to 2,
     "诸葛连弩" to 2, "青釭剑" to 1, "八卦阵" to 2,
     "的卢" to 2, "赤兔" to 2,
@@ -78,6 +83,10 @@ private val SUIT_BIAS: Map<String, List<Suit>> = mapOf(
     "万箭齐发" to listOf(Suit.HEART),
     "桃园结义" to listOf(Suit.HEART),
     "无懈可击" to listOf(Suit.SPADE, Suit.CLUB, Suit.HEART),
+    "借刀杀人" to listOf(Suit.CLUB, Suit.SPADE),
+    "五谷丰登" to listOf(Suit.HEART, Suit.DIAMOND),
+    "铁索连环" to listOf(Suit.SPADE, Suit.CLUB, Suit.HEART, Suit.DIAMOND),
+    "火攻" to listOf(Suit.HEART, Suit.DIAMOND, Suit.HEART),
     "乐不思蜀" to listOf(Suit.SPADE, Suit.CLUB, Suit.HEART),
     "闪电" to listOf(Suit.SPADE, Suit.HEART),
     "诸葛连弩" to listOf(Suit.CLUB, Suit.SPADE),
@@ -88,7 +97,7 @@ private val SUIT_BIAS: Map<String, List<Suit>> = mapOf(
 )
 
 fun buildDeck(): List<Card> {
-    val deck = ArrayList<Card>(93)
+    val deck = ArrayList<Card>(104)
     var uid = 0
     for ((name, count) in PLAN) {
         val suits = SUIT_BIAS[name] ?: listOf(Suit.SPADE, Suit.HEART, Suit.CLUB, Suit.DIAMOND)

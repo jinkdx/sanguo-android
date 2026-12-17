@@ -5,9 +5,9 @@ package com.sanguo.card.core
 enum class RespondKind { CARD, BAGUA, PASS }
 
 /** asName 非空表示转化牌：例如关羽把红色【桃】当【杀】用、赵云把【杀】当【闪】打 */
-data class PlayOption(val cardId: Int, val targets: List<Int>, val asName: String = "")
+data class PlayOption(val cardId: Int, val targets: List<Int>, val asName: String = "", val recast: Boolean = false)
 data class RespondOption(val kind: RespondKind, val cardId: Int = -1, val asName: String = "")
-data class PickOption(val id: String, val label: String)
+data class PickOption(val id: String, val label: String, val cardName: String = "")
 data class SkillOption(val id: String, val label: String, val desc: String = "")
 
 sealed interface Request
@@ -25,6 +25,9 @@ data class RespondRequest(
     val trickUser: Int = -1,
     val trickTarget: Int = -1,
     val trickCard: String = "",
+    /** 判定改判上下文：当前判定牌的花色与点数（judgeSuit 为 Suit.name，judgeRank 1~13） */
+    val judgeSuit: String = "",
+    val judgeRank: Int = 0,
 ) : Request
 data class DiscardRequest(val count: Int, val cards: List<Int>) : Request
 data class PickRequest(val prompt: String, val targetId: Int, val options: List<PickOption>) : Request
@@ -35,6 +38,7 @@ sealed interface Action {
     data class Discard(val cardIds: List<Int>) : Action
     data class Pick(val optionId: String) : Action
     data class UseSkill(val skillId: String) : Action
+    data class Recast(val cardId: Int) : Action
     data object EndPlay : Action
     data object Bagua : Action
     data object Pass : Action
@@ -55,6 +59,7 @@ fun encodeAction(a: Action): String = when (a) {
     is Action.Discard -> "D:${a.cardIds.joinToString(",")}"
     is Action.Pick -> "K:${a.optionId}"
     is Action.UseSkill -> "U:${a.skillId}"
+    is Action.Recast -> "C:${a.cardId}"
     Action.EndPlay -> "E"
     Action.Bagua -> "B"
     Action.Pass -> "S"
@@ -77,6 +82,7 @@ fun decodeAction(s: String): Action? {
         "D" -> Action.Discard(if (body.isEmpty()) emptyList() else body.split(',').map { it.toInt() })
         "K" -> Action.Pick(body)
         "U" -> Action.UseSkill(body)
+        "C" -> Action.Recast(body.toInt())
         "E" -> Action.EndPlay
         "B" -> Action.Bagua
         "S" -> Action.Pass

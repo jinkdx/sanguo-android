@@ -62,12 +62,22 @@ class EngineSimTest {
         println(
             "hits: 无懈可击=${hits("无懈可击")} 抵消=${hits("被【无懈可击】抵消")} 奸雄=${hits("【奸雄】")} 反馈=${hits("【反馈】")} " +
                 "英姿=${hits("【英姿】")} 闭月=${hits("【闭月】")} 集智=${hits("【集智】")} 苦肉=${hits("【苦肉】")} " +
-                "武圣=${hits("【武圣】")} 龙胆=${hits("【龙胆】")}"
+                "武圣=${hits("【武圣】")} 龙胆=${hits("【龙胆】")} 无双=${hits("【无双】")} 裸衣=${hits("【裸衣】")} 急救=${hits("【急救】")} " +
+                "鬼才=${hits("【鬼才】")} 借刀=${hits("【借刀杀人】")} 五谷=${hits("【五谷丰登】")} 铁索=${hits("【铁索连环】")} " +
+                "重铸=${hits("重铸【铁索连环】")} 火攻=${hits("【火攻】")} 传导=${hits("【铁索连环】传导")}"
         )
         assertTrue("无懈可击从未打出", hits("无懈可击") > 0)
         assertTrue("锦囊从未被无懈抵消", hits("被【无懈可击】抵消") > 0)
         assertTrue("武圣从未发动", hits("【武圣】") > 0)
         assertTrue("龙胆从未发动", hits("【龙胆】") > 0)
+        assertTrue("借刀杀人从未使用", hits("【借刀杀人】") > 0)
+        assertTrue("五谷丰登从未使用", hits("【五谷丰登】") > 0)
+        assertTrue("铁索连环从未使用", hits("【铁索连环】") > 0)
+        assertTrue("火攻从未使用", hits("【火攻】") > 0)
+        assertTrue("无双从未触发", hits("【无双】") > 0)
+        assertTrue("裸衣从未触发", hits("【裸衣】") > 0)
+        assertTrue("鬼才从未触发", hits("【鬼才】") > 0)
+        assertTrue("急救从未触发", hits("【急救】") > 0)
 
         assertEquals(100, lord + rebel + spy)
         assertTrue("反贼胜率异常", rebel in 15..75)
