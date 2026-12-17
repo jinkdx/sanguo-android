@@ -34,7 +34,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +66,7 @@ import com.sanguo.card.core.Card
 import com.sanguo.card.core.DiscardRequest
 import com.sanguo.card.core.GameState
 import com.sanguo.card.core.PickRequest
+import com.sanguo.card.core.PlayOption
 import com.sanguo.card.core.PlayRequest
 import com.sanguo.card.core.PlayerView
 import com.sanguo.card.core.Request
@@ -81,6 +85,7 @@ fun GameScreen(vm: GameViewModel) {
         StartScreen(
             hasSave = vm.hasSave.collectAsState().value,
             difficulty = vm.difficulty.collectAsState().value,
+            stats = vm.stats.collectAsState().value,
             onDifficulty = { vm.setDifficulty(it) },
             onStart = { vm.newGame() },
             onContinue = { vm.continueGame() },
@@ -105,10 +110,25 @@ fun GameScreen(vm: GameViewModel) {
         if (fx.seq > 0) vm.sound.play(fx.kind)
     }
 
+    val soundOn by vm.soundOn.collectAsState()
+    val musicOn by vm.musicOn.collectAsState()
+    val stats by vm.stats.collectAsState()
+    val guide by vm.guideNeeded.collectAsState()
+
     // 每个新请求重置选择状态
     var selected by remember(prompt?.seq) { mutableStateOf<Int?>(null) }
     var multi by remember(prompt?.seq) { mutableStateOf<Set<Int>>(emptySet()) }
     var skillDetail by remember { mutableStateOf<PlayerView?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showBattleLog by remember { mutableStateOf(false) }
+
+    // 出牌阶段选中手牌后，可直接点击座位卡选择目标（单目标类牌；转化的杀优先用普通用法）
+    val targetOptions: Map<Int, PlayOption> = if (req is PlayRequest && selected != null) {
+        req.actions
+            .filter { it.cardId == selected && !it.recast && it.targets.size == 1 }
+            .groupBy { it.targets[0] }
+            .mapValues { (_, list) -> list.firstOrNull { it.asName.isEmpty() } ?: list.first() }
+    } else emptyMap()
 
     val allowed: Set<Int> = when (req) {
         is PlayRequest -> req.actions.map { it.cardId }.toSet()
@@ -119,11 +139,25 @@ fun GameScreen(vm: GameViewModel) {
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            TopBar(state, onRestart = { vm.showStart() }, onRules = { showRules = true })
+            TopBar(
+                state,
+                onRestart = { vm.showStart() },
+                onRules = { showRules = true },
+                onLog = { showBattleLog = true },
+                onSettings = { showSettings = true },
+            )
             Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
 
             if (state.players.size == 5) {
-                SeatsGrid(state.players, state.currentSeat, state.finished, fx) { p -> skillDetail = p }
+                SeatsGrid(
+                    state.players, state.currentSeat, state.finished, fx,
+                    targetOptions = targetOptions,
+                    onTarget = { opt ->
+                        vm.sound.play("click")
+                        vm.submit(Action.PlayCard(opt.cardId, opt.targets, opt.asName))
+                    },
+                    onSkill = { p -> skillDetail = p },
+                )
             }
 
             LogBox(state.log, Modifier.weight(1f).padding(horizontal = 10.dp))
@@ -140,6 +174,7 @@ fun GameScreen(vm: GameViewModel) {
                     multi = multi,
                     modifier = Modifier.padding(horizontal = 10.dp),
                     onCard = { uid ->
+                        vm.sound.play("click")
                         when (req) {
                             is DiscardRequest -> {
                                 val next = if (uid in multi) multi - uid else multi + uid
@@ -152,6 +187,10 @@ fun GameScreen(vm: GameViewModel) {
                         }
                     },
                 )
+            }
+
+            if (guide && !state.finished) {
+                GuideBanner(onDismiss = { vm.dismissGuide() })
             }
 
             ActionBar(
@@ -168,6 +207,18 @@ fun GameScreen(vm: GameViewModel) {
         Banner(fx)
 
         skillDetail?.let { p -> SkillDialog(p) { skillDetail = null } }
+
+        if (showBattleLog) BattleLogDialog(state.log) { showBattleLog = false }
+
+        if (showSettings) {
+            SettingsDialog(
+                soundOn = soundOn, musicOn = musicOn, stats = stats,
+                onSound = { vm.setSound(it) },
+                onMusic = { vm.setMusic(it) },
+                onResetStats = { vm.resetStats() },
+                onClose = { showSettings = false },
+            )
+        }
 
         if (state.finished) {
             ResultOverlay(state, onRestart = { vm.newGame() }, onHome = { vm.showStart() })
@@ -238,34 +289,35 @@ private fun FloatText(fx: Fx, targetId: Int) {
 }
 
 @Composable
-private fun TopBar(state: GameState, onRestart: () -> Unit, onRules: () -> Unit) {
+private fun TopBar(state: GameState, onRestart: () -> Unit, onRules: () -> Unit, onLog: () -> Unit, onSettings: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("牌堆 ${state.deckCount}", color = Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        Text(
-            "弃牌 ${state.discardCount}", color = Dim, fontSize = 12.sp,
-            textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
-        )
-        Row(Modifier.weight(1.5f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Text("回合 ${max(1, state.turn)}", color = Dim, fontSize = 12.sp, softWrap = false)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "规则", color = Gold.copy(alpha = 0.85f), fontSize = 12.sp, softWrap = false,
-                modifier = Modifier.clickable { onRules() }.padding(horizontal = 2.dp, vertical = 4.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "首页", color = Gold.copy(alpha = 0.85f), fontSize = 12.sp, softWrap = false,
-                modifier = Modifier.clickable { onRestart() }.padding(horizontal = 2.dp, vertical = 4.dp)
-            )
-        }
+        Text("牌堆 ${state.deckCount} · 弃牌 ${state.discardCount}", color = Dim, fontSize = 11.sp, softWrap = false)
+        Spacer(Modifier.weight(1f))
+        Text("回合 ${max(1, state.turn)}", color = Dim, fontSize = 11.sp, softWrap = false)
+        Spacer(Modifier.width(8.dp))
+        TopAction("规则", onRules)
+        TopAction("战报", onLog)
+        TopAction("设置", onSettings)
+        TopAction("首页", onRestart)
     }
 }
 
 @Composable
-private fun SeatsGrid(players: List<PlayerView>, currentSeat: Int, finished: Boolean, fx: Fx, onSkill: (PlayerView) -> Unit) {
+private fun TopAction(label: String, onClick: () -> Unit) {
+    Text(
+        label, color = Gold.copy(alpha = 0.85f), fontSize = 12.sp, softWrap = false,
+        modifier = Modifier.clickable { onClick() }.padding(horizontal = 4.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun SeatsGrid(
+    players: List<PlayerView>, currentSeat: Int, finished: Boolean, fx: Fx,
+    targetOptions: Map<Int, PlayOption>, onTarget: (PlayOption) -> Unit, onSkill: (PlayerView) -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -273,7 +325,16 @@ private fun SeatsGrid(players: List<PlayerView>, currentSeat: Int, finished: Boo
         players.drop(1).chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { p ->
-                    SeatCard(p, active = p.seat == currentSeat && !finished, fx = fx, onSkill = { onSkill(p) }, modifier = Modifier.weight(1f))
+                    val opt = if (targetOptions.isNotEmpty()) targetOptions[p.id] else null
+                    SeatCard(
+                        p,
+                        active = p.seat == currentSeat && !finished,
+                        fx = fx,
+                        targetable = opt != null,
+                        onTarget = { if (opt != null) onTarget(opt) },
+                        onSkill = { onSkill(p) },
+                        modifier = Modifier.weight(1f).testTag("seat-${p.id}"),
+                    )
                 }
             }
         }
@@ -281,15 +342,24 @@ private fun SeatsGrid(players: List<PlayerView>, currentSeat: Int, finished: Boo
 }
 
 @Composable
-private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, onSkill: () -> Unit, modifier: Modifier = Modifier) {
+private fun SeatCard(
+    p: PlayerView, active: Boolean, fx: Fx, targetable: Boolean, onTarget: () -> Unit,
+    onSkill: () -> Unit, modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(10.dp)
+    val borderColor = when {
+        targetable -> Color(0xFF7FD6A8)
+        active -> Gold
+        else -> Line
+    }
     Box(modifier = modifier) {
         Column(
             modifier = Modifier
                 .alpha(if (p.alive) 1f else 0.42f)
-                .background(Panel, shape)
-                .border(if (active) 1.5.dp else 1.dp, if (active) Gold else Line, shape)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .background(if (targetable) Color(0xFF233830) else Panel, shape)
+                .border(if (active || targetable) 1.5.dp else 1.dp, borderColor, shape)
+                .then(if (targetable) Modifier.clickable { onTarget() } else Modifier)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -297,15 +367,17 @@ private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, onSkill: () -> Unit
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(6.dp))
+                AvatarBadge(p.general, 24)
+                Spacer(Modifier.width(5.dp))
+                Text(p.name, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(4.dp))
                 SkillChip(p.general.skill, onSkill)
                 if (p.general.skill2.isNotEmpty()) {
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(3.dp))
                     SkillChip(p.general.skill2, onSkill)
                 }
             }
-            Text(if (p.revealed) p.role.label else "未知", color = Gold, fontSize = 11.sp)
+            Text(if (p.revealed) p.role.label else "未知", color = if (targetable) Color(0xFF9FE8C0) else Gold, fontSize = 10.sp)
         }
         Text(hpText(p.hp, p.maxHp), color = Red, fontSize = 13.sp, letterSpacing = 1.sp)
         val equips = p.equips.values.filterNotNull().joinToString(" ") { it.name }
@@ -322,8 +394,152 @@ private fun SeatCard(p: PlayerView, active: Boolean, fx: Fx, onSkill: () -> Unit
                 p.judgeZone.forEach { JudgeChip(it.name) }
             }
         }
+        if (targetable) {
+            Box(
+                Modifier.padding(top = 4.dp)
+                    .background(Color(0xFF2F6B52), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+            ) {
+                Text("点此作为目标", color = Color(0xFFD8FFE9), fontSize = 9.sp)
+            }
+        }
         }
         Box(modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 6.dp)) { FloatText(fx, p.id) }
+    }
+}
+
+/** 武将头像徽章：按武将决定配色的圆形印记，省去大图资源同时每个武将一眼可辨 */
+@Composable
+private fun AvatarBadge(g: com.sanguo.card.core.General, size: Int = 28) {
+    val palette = listOf(
+        Color(0xFF8C2F2F), Color(0xFF2F5D8C), Color(0xFF3F6E4A), Color(0xFF7A4E9E),
+        Color(0xFF9A6B2F), Color(0xFF2F6F73), Color(0xFF8C3F5D), Color(0xFF5B5F8C),
+        Color(0xFF6E5A2F), Color(0xFF3F7A6E), Color(0xFF7A3F3F), Color(0xFF4E5A7A), Color(0xFF6B4E3F),
+    )
+    val bg = palette[g.ordinal % palette.size]
+    Box(
+        modifier = Modifier
+            .width(size.dp).height(size.dp)
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.95f), bg.copy(alpha = 0.55f))))
+            .border(1.dp, Gold.copy(alpha = 0.55f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(g.label.take(1), color = Color(0xFFF7F1E3), fontSize = (size * 0.48f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** 首局新手提示条：不挡住操作，点「知道了」后不再出现 */
+@Composable
+private fun GuideBanner(onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+            .background(Color(0xFF243240), RoundedCornerShape(8.dp))
+            .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "新手提示：你固定是主公。点手牌 → 点发绿光的座位卡即可出牌，底部按钮也能选目标；响应时点牌再按「打出」。",
+            color = Color(0xFFE9DDB8), fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "知道了", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag("btn-guide").clickable { onDismiss() }.padding(4.dp),
+        )
+    }
+}
+
+/** 完整战报：查看本局全部日志（最多保留最近 400 条） */
+@Composable
+private fun BattleLogDialog(log: List<String>, onClose: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xCC080B0E))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 300.dp, max = 350.dp)
+                .heightIn(max = 560.dp)
+                .background(Panel, RoundedCornerShape(14.dp))
+                .border(1.dp, Line, RoundedCornerShape(14.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Text("本局战报", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (log.isEmpty()) Text("暂无记录", color = Dim, fontSize = 12.sp)
+                log.forEach { line ->
+                    Text(line, color = Color(0xFFC6D0D9), fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Btn("关闭", BtnStyle.PRIMARY, tag = "btn-log-close", onClick = onClose)
+        }
+    }
+}
+
+/** 设置：音效 / 音乐开关 + 战绩查看与清空 */
+@Composable
+private fun SettingsDialog(
+    soundOn: Boolean, musicOn: Boolean, stats: GameStats,
+    onSound: (Boolean) -> Unit, onMusic: (Boolean) -> Unit, onResetStats: () -> Unit, onClose: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xCC080B0E))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 320.dp)
+                .background(Panel, RoundedCornerShape(14.dp))
+                .border(1.dp, Line, RoundedCornerShape(14.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Text("设置", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("音效", color = TextMain, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                ToggleButton("音效", on = soundOn, tag = "toggle-sound", onToggle = onSound)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("背景音乐", color = TextMain, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                ToggleButton("音乐", on = musicOn, tag = "toggle-music", onToggle = onMusic)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "战绩：已对战 ${stats.total} 局 · 胜 ${stats.wins} 局（${stats.winRate}%）",
+                color = Dim, fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Btn("清空战绩", BtnStyle.TARGET, tag = "btn-reset-stats", onClick = onResetStats)
+                Btn("关闭", BtnStyle.PRIMARY, tag = "btn-settings-close", onClick = onClose)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleButton(label: String, on: Boolean, tag: String, onToggle: (Boolean) -> Unit) {
+    Box(
+        modifier = Modifier
+            .testTag(tag)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (on) Green else Color(0xFF3A444D))
+            .clickable { onToggle(!on) }
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Text(if (on) "已开" else "已关", color = if (on) Color(0xFF0D1A14) else TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -333,9 +549,9 @@ private fun SkillChip(name: String, onClick: () -> Unit) {
         modifier = Modifier
             .background(Color(0xFF3A3324), RoundedCornerShape(4.dp))
             .clickable { onClick() }
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .padding(horizontal = 4.dp, vertical = 1.dp)
     ) {
-        Text(name, color = Gold, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Text(name, color = Gold, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -451,6 +667,8 @@ private fun MeBar(me: PlayerView, modifier: Modifier = Modifier, onSkill: () -> 
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        AvatarBadge(me.general, 26)
+        Spacer(Modifier.width(6.dp))
         Text(me.name, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(6.dp))
         Text("主公 · ${me.general.label}", color = Gold, fontSize = 11.sp)
@@ -503,7 +721,7 @@ private fun HandRow(
 @Composable
 private fun HandCard(card: Card, enabled: Boolean, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(7.dp)
-    val lift by animateDpAsState(if (selected) (-9).dp else 0.dp, label = "lift")
+    val lift by animateDpAsState(if (selected) (-10).dp else 0.dp, label = "lift")
     Box(
         modifier = Modifier
             .offset(y = lift)
@@ -621,7 +839,8 @@ private fun ActionBar(
                     }
                     Btn("取消", BtnStyle.GHOST, tag = "btn-cancel") { onCancel() }
                 } else {
-                    Text("出牌阶段：点手牌→再点目标", color = Dim, fontSize = 12.sp)
+                    val hint = if (selected != null && targetOpts.isNotEmpty()) "点发绿光的座位卡，或点下方按钮选择目标" else "出牌阶段：点手牌→再点目标"
+                    Text(hint, color = Dim, fontSize = 12.sp)
                 }
                 req.skills.forEach { s ->
                     Btn("发动【${s.label}】", BtnStyle.OK, tag = "btn-skill") { submit(Action.UseSkill(s.id)) }

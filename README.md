@@ -1,4 +1,4 @@
-# 三国卡牌 · 单机离线版（v0.6.0）
+# 三国卡牌 · 单机离线版（v0.7.0）
 
 三国题材身份局卡牌对战，5 人局（1 主公 / 1 忠臣 / 2 反贼 / 1 内奸），你坐主公位，四名 AI 陪打。
 全部逻辑跑在本地，无网络请求、无账号、无后端。
@@ -9,9 +9,9 @@
 
 | 版本 | 产物 | 技术 |
 |---|---|---|
-| **原生版 v0.6.0（推荐）** | `dist-apk/sanguo-card-native-v0.6.0.apk` | Kotlin + Jetpack Compose，不依赖 WebView |
+| **原生版 v0.7.0（推荐）** | `dist-apk/sanguo-card-native-v0.7.0.apk` | Kotlin + Jetpack Compose，不依赖 WebView |
 | WebView 版 v0.1.0 | `dist-apk/sanguo-card-v0.1.0.apk`（77 KB） | 单文件 HTML 套 WebView 壳 |
-| 原生版 v0.5.0（旧） | `dist-apk/sanguo-card-native-v0.5.0.apk` | v0.6.0 可直接覆盖安装 |
+| 原生版 v0.6.0（旧） | `dist-apk/sanguo-card-native-v0.6.0.apk` | v0.7.0 可直接覆盖安装 |
 | 原生版 v0.4.1（旧） | `dist-apk/sanguo-card-native-v0.4.1.apk`（6.2 MB） | v0.5.0 可直接覆盖安装 |
 | 原生版 v0.4.0（旧） | `dist-apk/sanguo-card-native-v0.4.0.apk`（6.2 MB） | v0.4.1 可直接覆盖安装 |
 | 原生版 v0.3.0（旧） | `dist-apk/sanguo-card-native-v0.3.0.apk`（6.2 MB） | 同上 |
@@ -35,11 +35,11 @@ native/
     core/HumanAgent.kt  真人玩家：CompletableDeferred 等界面提交
     core/Replay.kt     动作记录 / 回放（ReplayingAgent）与存档编解码（SaveCodec）
     ai/Ai.kt            打分 AI：身份概率推断 + 分难度策略
-    ui/StartScreen.kt  首页：标题、游戏介绍、难度选择、开始 / 继续 / 玩法说明
+    ui/StartScreen.kt  首页：标题、游戏介绍、难度选择、战绩、开始 / 继续 / 玩法说明
     ui/RulesScreen.kt   玩法说明：身份、流程、牌表、距离、濒死、操作
-    ui/GameScreen.kt    牌桌：座位卡、日志、手牌、动作栏、出牌横幅、伤害飘字、结算弹层
-    ui/GameViewModel.kt 开局、继续、自动存档、音效触发
-    ui/SoundFx.kt       SoundPool 播放 6 个合成短音（res/raw/fx_*.wav）
+    ui/GameScreen.kt    牌桌：头像徽章座位卡（可点击选目标）、战报、设置、手牌、动作栏、出牌横幅、伤害飘字、新手提示、结算弹层
+    ui/GameViewModel.kt 开局、继续、自动存档、音效/音乐开关、本地战绩、新手提示状态
+    ui/SoundFx.kt       SoundPool 短音（含点牌音）+ MediaPlayer 循环背景音乐（res/raw）
   app/src/test/         引擎回归 + Robolectric 界面/流程测试
   gradlew               自带 Gradle 包装器
 ```
@@ -62,6 +62,17 @@ JAVA_HOME=~/jdk/jdk-17.0.21.1+2 ANDROID_HOME=~/android-sdk ./gradlew assembleRel
 # NativeUiTest：Robolectric 启动 MainActivity，首页 → 玩法说明 → 牌桌，断言关键节点并截图
 # NativeFlowTest：只点界面按钮，从首页「开始对局」一路打到结算弹层
 ```
+
+### v0.7.0 新增（M4：表现层与交互补完）
+
+- **点座位选目标**：出牌阶段选中手牌后，合法目标座位卡发绿光并显示「点此作为目标」，直接点座位卡即可出牌；下方按钮列表仍保留，转化的【杀】优先按普通用法
+- **武将头像徽章**：13 名武将各有配色印章式圆形头像，座位卡与己方栏一眼可辨；双技能（司马懿 反馈 / 鬼才）并排展示
+- **战报**：顶栏「战报」打开本局完整日志弹层（最多最近 400 条），随时复盘
+- **设置**：顶栏「设置」可开关音效、背景音乐（新增合成的古风五声音阶循环 BGM 与点牌音效），查看并清空本地战绩
+- **新手提示**：首次开局显示不遮挡操作的提示条，点「知道了」后永久不再出现
+- **战绩统计**：首页展示「已对战 X 局 · 胜 Y 局（胜率）」，结算自动累加并本地保存（清空数据不影响）
+- 首页底部显示版本号；玩法说明新增「座位选目标」「战报与设置」条目
+- 存档键沿用 `save_v6`，v0.6.0 存档可直接继续
 
 ### v0.6.0 新增（M5：扩展包 / 军争篇）
 
@@ -301,7 +312,8 @@ webView.setWebViewClient(new WebViewClient());
 | ~~M2~~ ✅ | 无懈可击与嵌套连锁（v0.4.0） | 需要递归的「是否无懈」询问队列 |
 | ~~M3~~ ✅ | 身份概率推断 + 内奸策略 + 三档难度 + 转化类技能（关羽/赵云）（v0.5.0） | 必须复用引擎做模拟；残局必须强制敌对，否则会互相观望到平局 |
 | ~~M5~~ ✅ | 扩展包（军争篇）：借刀杀人 / 五谷丰登 / 铁索连环 / 火攻、判定改判【鬼才】、新武将吕布/许褚/华佗（v0.6.0） | 扩展包依赖 M2 的时机系统是否够通用 |
-| M4 | 表现层补完：出牌选择器优化、武将头像、更多动画与音效 | 动画要独立于状态，否则回放会失真 |
+| ~~M4~~ ✅ | 表现层与交互补完：点座位选目标、头像徽章、战报、设置、BGM、新手提示、战绩统计（v0.7.0） | 动画要独立于状态，避免影响测试与回放 |
+| 下一步 M6 | 标准牌池补齐（v0.8）：酒、火杀、雷杀、兵粮寸断、多件武器防具、铁索连两人、五谷/铁索按目标无懈 | 装备技能需接入时机总线，规则边界多，要做大规模模拟回归 |
 
 ---
 

@@ -22,6 +22,11 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
+/** 本地战绩：总对局数与主公（玩家）获胜局数 */
+data class GameStats(val total: Int = 0, val wins: Int = 0) {
+    val winRate: Int get() = if (total == 0) 0 else (wins * 100.0 / total).toInt()
+}
+
 class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("sanguo", Context.MODE_PRIVATE)
@@ -41,6 +46,58 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _difficulty = MutableStateFlow(loadDifficulty())
     val difficulty: StateFlow<Difficulty> = _difficulty
+
+    private val _soundOn = MutableStateFlow(prefs.getBoolean(KEY_SOUND, true))
+    val soundOn: StateFlow<Boolean> = _soundOn
+
+    private val _musicOn = MutableStateFlow(prefs.getBoolean(KEY_MUSIC, true))
+    val musicOn: StateFlow<Boolean> = _musicOn
+
+    private val _stats = MutableStateFlow(GameStats(prefs.getInt(KEY_TOTAL, 0), prefs.getInt(KEY_WINS, 0)))
+    val stats: StateFlow<GameStats> = _stats
+
+    /** 首局新手提示是否还需要展示 */
+    private val _guideNeeded = MutableStateFlow(!prefs.getBoolean(KEY_GUIDE, false))
+    val guideNeeded: StateFlow<Boolean> = _guideNeeded
+
+    private var resultRecorded = false
+
+    init {
+        sound.enabled = _soundOn.value
+        sound.musicEnabled = _musicOn.value
+        sound.resume()
+    }
+
+    fun setSound(on: Boolean) {
+        _soundOn.value = on
+        sound.enabled = on
+        prefs.edit().putBoolean(KEY_SOUND, on).apply()
+    }
+
+    fun setMusic(on: Boolean) {
+        _musicOn.value = on
+        sound.musicEnabled = on
+        prefs.edit().putBoolean(KEY_MUSIC, on).apply()
+    }
+
+    fun dismissGuide() {
+        _guideNeeded.value = false
+        prefs.edit().putBoolean(KEY_GUIDE, true).apply()
+    }
+
+    fun resetStats() {
+        _stats.value = GameStats()
+        prefs.edit().remove(KEY_TOTAL).remove(KEY_WINS).apply()
+    }
+
+    private fun recordResult(state: GameState) {
+        if (resultRecorded || !state.finished || state.winner == null) return
+        resultRecorded = true
+        val old = _stats.value
+        val next = GameStats(old.total + 1, old.wins + if (state.winner == "lord") 1 else 0)
+        _stats.value = next
+        prefs.edit().putInt(KEY_TOTAL, next.total).putInt(KEY_WINS, next.wins).apply()
+    }
 
     private var gameJob: Job? = null
     private var collectJob: Job? = null
@@ -79,12 +136,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         val rec = mutableListOf<RecordedStep>().apply { addAll(steps) }
         recorder = rec
+        resultRecorded = false
         val game = Game(seed, agents).also { it.recorder = rec }
 
         collectJob = viewModelScope.launch {
             game.state.collect { s ->
                 _state.value = s
                 persist(seed, rec, diff, s)
+                recordResult(s)
             }
         }
         _atStart.value = false
@@ -116,6 +175,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val KEY_SAVE = "save_v6"
         private const val KEY_DIFF = "difficulty"
+        private const val KEY_SOUND = "sound_on"
+        private const val KEY_MUSIC = "music_on"
+        private const val KEY_TOTAL = "stat_total"
+        private const val KEY_WINS = "stat_wins"
+        private const val KEY_GUIDE = "guide_seen"
         private fun randomSeed() = Random.nextInt(0, 1_000_000)
     }
 }

@@ -77,6 +77,24 @@ class NativeUiTest {
         rule.onNodeWithText("你").assertExists()
         rule.onNodeWithText("出牌阶段：点手牌→再点目标").assertExists()
         rule.onNodeWithText("规则").assertExists()
+        rule.onNodeWithText("战报").assertExists()
+        rule.onNodeWithText("设置").assertExists()
         shot("/tmp/native-shot.png")
+
+        // 战报弹层可以打开并关闭
+        rule.onNodeWithText("战报").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("本局战报").assertExists()
+        rule.onNodeWithText("关闭").performClick()
+        rule.waitForIdle()
+
+        // 设置弹层可以打开并关闭
+        rule.onNodeWithText("设置").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("音效").assertExists()
+        rule.onNodeWithText("背景音乐").assertExists()
+        rule.onNodeWithText("关闭").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("结束出牌").assertExists()
     }
 }

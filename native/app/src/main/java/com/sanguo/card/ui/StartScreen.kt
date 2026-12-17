@@ -35,6 +35,7 @@ import com.sanguo.card.core.Difficulty
 fun StartScreen(
     hasSave: Boolean,
     difficulty: Difficulty,
+    stats: GameStats = GameStats(),
     onDifficulty: (Difficulty) -> Unit,
     onStart: () -> Unit,
     onContinue: () -> Unit,
@@ -91,7 +92,14 @@ fun StartScreen(
         Spacer(Modifier.height(10.dp))
         BigButton("玩法说明", Color.Transparent, TextMain, onRules, outlined = true)
         Spacer(Modifier.height(8.dp))
-        Text("每局自动存档，中途退出下次可继续", color = Dim.copy(alpha = 0.7f), fontSize = 11.sp)
+        if (stats.total > 0) {
+            Text(
+                "已对战 ${stats.total} 局 · 胜 ${stats.wins} 局（${stats.winRate}%）",
+                color = Gold.copy(alpha = 0.85f), fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(3.dp))
+        }
+        Text("每局自动存档，中途退出下次可继续 · v0.7.0", color = Dim.copy(alpha = 0.7f), fontSize = 11.sp)
     }
 }
 
