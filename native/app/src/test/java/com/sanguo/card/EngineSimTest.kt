@@ -117,6 +117,14 @@ class EngineSimTest {
     }
 
     @Test
+    fun allCardsHaveDescriptions() {
+        val missing = com.sanguo.card.core.META.keys.filter { com.sanguo.card.core.cardDesc(it).isBlank() }
+        assertTrue("以下牌缺少效果说明: $missing", missing.isEmpty())
+        assertTrue(com.sanguo.card.core.cardDesc("杀").contains("【闪】"))
+        assertTrue(com.sanguo.card.core.cardDesc("铁索连环").contains("重铸"))
+    }
+
+    @Test
     fun beliefFollowsPublicEvidence() {
         fun pv(id: Int, role: Role, revealed: Boolean = false) = PlayerView(
             id = id, seat = id, name = "P$id", role = role, alive = true,

@@ -1,4 +1,4 @@
-# 三国卡牌 · 单机离线版（v0.7.0）
+# 三国卡牌 · 单机离线版（v0.7.1）
 
 三国题材身份局卡牌对战，5 人局（1 主公 / 1 忠臣 / 2 反贼 / 1 内奸），你坐主公位，四名 AI 陪打。
 全部逻辑跑在本地，无网络请求、无账号、无后端。
@@ -9,9 +9,9 @@
 
 | 版本 | 产物 | 技术 |
 |---|---|---|
-| **原生版 v0.7.0（推荐）** | `dist-apk/sanguo-card-native-v0.7.0.apk` | Kotlin + Jetpack Compose，不依赖 WebView |
+| **原生版 v0.7.1（推荐）** | `dist-apk/sanguo-card-native-v0.7.1.apk` | Kotlin + Jetpack Compose，不依赖 WebView |
 | WebView 版 v0.1.0 | `dist-apk/sanguo-card-v0.1.0.apk`（77 KB） | 单文件 HTML 套 WebView 壳 |
-| 原生版 v0.6.0（旧） | `dist-apk/sanguo-card-native-v0.6.0.apk` | v0.7.0 可直接覆盖安装 |
+| 原生版 v0.7.0（旧） | `dist-apk/sanguo-card-native-v0.7.0.apk` | v0.7.1 可直接覆盖安装 |
 | 原生版 v0.4.1（旧） | `dist-apk/sanguo-card-native-v0.4.1.apk`（6.2 MB） | v0.5.0 可直接覆盖安装 |
 | 原生版 v0.4.0（旧） | `dist-apk/sanguo-card-native-v0.4.0.apk`（6.2 MB） | v0.4.1 可直接覆盖安装 |
 | 原生版 v0.3.0（旧） | `dist-apk/sanguo-card-native-v0.3.0.apk`（6.2 MB） | 同上 |
@@ -62,6 +62,13 @@ JAVA_HOME=~/jdk/jdk-17.0.21.1+2 ANDROID_HOME=~/android-sdk ./gradlew assembleRel
 # NativeUiTest：Robolectric 启动 MainActivity，首页 → 玩法说明 → 牌桌，断言关键节点并截图
 # NativeFlowTest：只点界面按钮，从首页「开始对局」一路打到结算弹层
 ```
+
+### v0.7.1 改进
+
+- **选中手牌直接看效果**：选中手牌后，手牌区下方会显示【牌名 + 花色点数 + 效果说明】信息条，不用再翻玩法说明；转化牌（如关羽红牌当【杀】）会显示「→ 当【杀】」及转化后的效果
+- **不能选的目标标原因**：出牌阶段选中牌后，不可选的座位卡会显示原因标签，例如「距离 2 · 范围 1」「距离 2 · 需≤1」「无手牌」「没有牌」
+- 新增 `CARD_DESC` 牌面效果速查表（覆盖全部 23 种牌），并有单元测试保证每种牌都有说明
+- 修复首页版本号与说明
 
 ### v0.7.0 新增（M4：表现层与交互补完）
 

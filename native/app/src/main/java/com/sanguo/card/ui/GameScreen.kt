@@ -66,9 +66,13 @@ import com.sanguo.card.core.Card
 import com.sanguo.card.core.DiscardRequest
 import com.sanguo.card.core.GameState
 import com.sanguo.card.core.PickRequest
+import com.sanguo.card.core.General
+import com.sanguo.card.core.META
 import com.sanguo.card.core.PlayOption
 import com.sanguo.card.core.PlayRequest
 import com.sanguo.card.core.PlayerView
+import com.sanguo.card.core.Slot
+import com.sanguo.card.core.cardDesc
 import com.sanguo.card.core.Request
 import com.sanguo.card.core.RespondKind
 import com.sanguo.card.core.RespondRequest
@@ -130,6 +134,37 @@ fun GameScreen(vm: GameViewModel) {
             .mapValues { (_, list) -> list.firstOrNull { it.asName.isEmpty() } ?: list.first() }
     } else emptyMap()
 
+    // 选中手牌后，给不能选的座位标出原因（距离 / 范围 / 无手牌等）
+    val selectedCard = selected?.let { id -> me?.hand?.firstOrNull { it.uid == id } }
+    val selectedAsName = targetOptions.values.firstOrNull()?.asName ?: ""
+    val blockedHints: Map<Int, String> = if (req is PlayRequest && selectedCard != null && targetOptions.isNotEmpty() && me != null) {
+        val eff = selectedAsName.ifEmpty { selectedCard.name }
+        val hintMap = mutableMapOf<Int, String>()
+        val range = attackRangeOf(me)
+        for (p in state.players.drop(1)) {
+            if (!p.alive || targetOptions.containsKey(p.id)) continue
+            val h = when {
+                eff == "杀" -> {
+                    val d = distanceOf(me, p, state.players)
+                    if (d <= range) null else "距离 $d · 范围 $range"
+                }
+                eff == "顺手牵羊" -> {
+                    val d = distanceOf(me, p, state.players)
+                    when {
+                        p.hand.isEmpty() && p.equips.values.all { it == null } -> "没有牌"
+                        d > 1 -> "距离 $d · 需≤1"
+                        else -> null
+                    }
+                }
+                eff == "火攻" -> if (p.hand.isEmpty()) "无手牌" else null
+                eff == "乐不思蜀" -> if (p.judgeZone.any { it.name == "乐不思蜀" }) "判定区已有" else null
+                else -> null
+            }
+            if (h != null) hintMap[p.id] = h
+        }
+        hintMap
+    } else emptyMap()
+
     val allowed: Set<Int> = when (req) {
         is PlayRequest -> req.actions.map { it.cardId }.toSet()
         is RespondRequest -> req.actions.filter { it.kind == RespondKind.CARD }.map { it.cardId }.toSet()
@@ -152,6 +187,7 @@ fun GameScreen(vm: GameViewModel) {
                 SeatsGrid(
                     state.players, state.currentSeat, state.finished, fx,
                     targetOptions = targetOptions,
+                    blockedHints = blockedHints,
                     onTarget = { opt ->
                         vm.sound.play("click")
                         vm.submit(Action.PlayCard(opt.cardId, opt.targets, opt.asName))
@@ -187,6 +223,15 @@ fun GameScreen(vm: GameViewModel) {
                         }
                     },
                 )
+            }
+
+            if (selectedCard != null && selected != null) {
+                val asUse = when {
+                    req is RespondRequest -> req.need.takeIf { it.isNotEmpty() && it != selectedCard.name && it != "改判" }
+                    targetOptions.isNotEmpty() && selectedAsName.isNotEmpty() && selectedAsName != selectedCard.name -> selectedAsName
+                    else -> null
+                }
+                SelectedCardInfo(card = selectedCard, asUse = asUse)
             }
 
             if (guide && !state.finished) {
@@ -316,7 +361,8 @@ private fun TopAction(label: String, onClick: () -> Unit) {
 @Composable
 private fun SeatsGrid(
     players: List<PlayerView>, currentSeat: Int, finished: Boolean, fx: Fx,
-    targetOptions: Map<Int, PlayOption>, onTarget: (PlayOption) -> Unit, onSkill: (PlayerView) -> Unit,
+    targetOptions: Map<Int, PlayOption>, blockedHints: Map<Int, String>,
+    onTarget: (PlayOption) -> Unit, onSkill: (PlayerView) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
@@ -331,6 +377,7 @@ private fun SeatsGrid(
                         active = p.seat == currentSeat && !finished,
                         fx = fx,
                         targetable = opt != null,
+                        blockedHint = if (opt == null) blockedHints[p.id] else null,
                         onTarget = { if (opt != null) onTarget(opt) },
                         onSkill = { onSkill(p) },
                         modifier = Modifier.weight(1f).testTag("seat-${p.id}"),
@@ -343,8 +390,8 @@ private fun SeatsGrid(
 
 @Composable
 private fun SeatCard(
-    p: PlayerView, active: Boolean, fx: Fx, targetable: Boolean, onTarget: () -> Unit,
-    onSkill: () -> Unit, modifier: Modifier = Modifier,
+    p: PlayerView, active: Boolean, fx: Fx, targetable: Boolean, blockedHint: String? = null,
+    onTarget: () -> Unit, onSkill: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
     val borderColor = when {
@@ -402,6 +449,14 @@ private fun SeatCard(
             ) {
                 Text("点此作为目标", color = Color(0xFFD8FFE9), fontSize = 9.sp)
             }
+        } else if (blockedHint != null) {
+            Box(
+                Modifier.padding(top = 4.dp)
+                    .background(Color(0xFF3A2A2A), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+            ) {
+                Text(blockedHint, color = Color(0xFFE0A08F), fontSize = 9.sp)
+            }
         }
         }
         Box(modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 6.dp)) { FloatText(fx, p.id) }
@@ -427,6 +482,43 @@ private fun AvatarBadge(g: com.sanguo.card.core.General, size: Int = 28) {
     ) {
         Text(g.label.take(1), color = Color(0xFFF7F1E3), fontSize = (size * 0.48f).sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** 选中手牌后的效果说明条：直接看牌效，不用翻规则页 */
+@Composable
+private fun SelectedCardInfo(card: Card, asUse: String?) {
+    val desc = if (asUse != null) "作为【$asUse】使用：${cardDesc(asUse)}" else cardDesc(card.name)
+    if (desc.isEmpty()) return
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)
+            .background(Color(0xFF1B242C), RoundedCornerShape(8.dp))
+            .border(1.dp, Line, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        val title = if (asUse != null) "【${card.name}】→ 当【$asUse】" else "【${card.name}】${suitRank(card)}"
+        Text(title, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        Text(desc, color = Color(0xFFC6D0D9), fontSize = 11.sp, lineHeight = 16.sp)
+    }
+}
+
+private fun distanceOf(me: PlayerView, other: PlayerView, players: List<PlayerView>): Int {
+    val alive = players.filter { it.alive }.sortedBy { it.seat }
+    if (alive.size < 2) return 99
+    val ia = alive.indexOfFirst { it.id == me.id }
+    val ib = alive.indexOfFirst { it.id == other.id }
+    if (ia < 0 || ib < 0) return 99
+    val d = kotlin.math.abs(ia - ib)
+    var r = minOf(d, alive.size - d)
+    if (me.equips[Slot.MINUS_HORSE] != null) r -= 1
+    if (other.equips[Slot.PLUS_HORSE] != null) r += 1
+    if (me.general == General.MACHAO) r -= 1
+    return maxOf(1, r)
+}
+
+private fun attackRangeOf(me: PlayerView): Int {
+    val w = me.equips[Slot.WEAPON] ?: return 1
+    return META[w.name]?.range ?: 1
 }
 
 /** 首局新手提示条：不挡住操作，点「知道了」后不再出现 */
