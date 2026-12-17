@@ -1,8 +1,12 @@
 package com.sanguo.card
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -23,6 +27,12 @@ class NativeUiTest {
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
 
+    @After
+    fun clearSave() {
+        ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("sanguo", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
     private fun shot(path: String) {
         rule.runOnUiThread {
             val decor = rule.activity.window.decorView
@@ -41,6 +51,9 @@ class NativeUiTest {
         rule.waitForIdle()
         rule.onNodeWithText("三国卡牌").assertExists()
         rule.onNodeWithText("游戏介绍").assertExists()
+        rule.onNodeWithText("AI 难度").assertExists()
+        rule.onNodeWithText("简单").assertExists()
+        rule.onNodeWithText("困难").assertExists()
         rule.onNodeWithText("玩法说明").assertExists()
         shot("/tmp/native-shot-home.png")
 
@@ -53,7 +66,8 @@ class NativeUiTest {
         rule.onNodeWithText("返回").performClick()
         rule.waitForIdle()
 
-        rule.onNodeWithText("开始对局").performClick()
+        val hasStart = rule.onAllNodesWithText("开始对局").fetchSemanticsNodes().isNotEmpty()
+        rule.onNodeWithText(if (hasStart) "开始对局" else "继续上局").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("结束出牌").assertExists()
         rule.onNodeWithText("你").assertExists()

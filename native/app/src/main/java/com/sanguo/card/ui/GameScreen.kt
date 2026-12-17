@@ -80,6 +80,8 @@ fun GameScreen(vm: GameViewModel) {
     if (atStart) {
         StartScreen(
             hasSave = vm.hasSave.collectAsState().value,
+            difficulty = vm.difficulty.collectAsState().value,
+            onDifficulty = { vm.setDifficulty(it) },
             onStart = { vm.newGame() },
             onContinue = { vm.continueGame() },
             onRules = { showRules = true },
@@ -561,17 +563,21 @@ private fun ActionBar(
 
             is PlayRequest -> {
                 val card = selected?.let { id -> me.hand.firstOrNull { it.uid == id } }
-                val targets = if (selected != null)
-                    req.actions.filter { it.cardId == selected }.flatMap { it.targets }.distinct()
-                else emptyList()
+                val opts = if (selected != null) req.actions.filter { it.cardId == selected } else emptyList()
+                // (目标, 转化牌名) 去重；转化牌如关羽红牌当【杀】、赵云【闪】当【杀】
+                val targetOpts = opts.flatMap { o -> o.targets.map { it to o.asName } }.distinct()
 
-                if (selected != null && card != null) {
-                    if (targets.isEmpty()) {
-                        Btn("使用【${card.name}】", BtnStyle.OK, tag = "btn-use") { submit(Action.PlayCard(selected, emptyList())) }
+                if (selected != null && card != null && opts.isNotEmpty()) {
+                    if (targetOpts.isEmpty()) {
+                        val asName = opts.first().asName
+                        val label = if (asName.isNotEmpty()) "使用【${card.name}】当【${asName}】" else "使用【${card.name}】"
+                        Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.PlayCard(selected, emptyList(), asName)) }
                     } else {
-                        targets.forEach { tid ->
-                            Btn("→ ${state.players.getOrNull(tid)?.name ?: "?"}", BtnStyle.TARGET, tag = "btn-target") {
-                                submit(Action.PlayCard(selected, listOf(tid)))
+                        targetOpts.forEach { (tid, asName) ->
+                            val nm = state.players.getOrNull(tid)?.name ?: "?"
+                            val label = if (asName.isNotEmpty()) "→ $nm（当【${asName}】）" else "→ $nm"
+                            Btn(label, BtnStyle.TARGET, tag = "btn-target") {
+                                submit(Action.PlayCard(selected, listOf(tid), asName))
                             }
                         }
                     }
@@ -587,11 +593,15 @@ private fun ActionBar(
 
             is RespondRequest -> {
                 val card = selected?.let { id -> me.hand.firstOrNull { it.uid == id } }
+                val opt = selected?.let { id -> req.actions.firstOrNull { it.kind == RespondKind.CARD && it.cardId == id } }
                 Text(
                     req.reason + if (req.need.isNotEmpty()) "（需要【${req.need}】）" else "",
                     color = Dim, fontSize = 12.sp,
                 )
-                if (card != null) Btn("打出【${card.name}】", BtnStyle.OK, tag = "btn-use") { submit(Action.RespondCard(card.uid)) }
+                if (card != null && opt != null) {
+                    val label = if (opt.asName.isNotEmpty()) "打出【${card.name}】当【${opt.asName}】" else "打出【${card.name}】"
+                    Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.RespondCard(card.uid, opt.asName)) }
+                }
                 if (req.actions.any { it.kind == RespondKind.BAGUA }) {
                     Btn("发动【八卦阵】判定", BtnStyle.GHOST, tag = "btn-bagua") { submit(Action.Bagua) }
                 }

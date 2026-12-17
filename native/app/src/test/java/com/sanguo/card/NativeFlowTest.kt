@@ -10,6 +10,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,6 +36,12 @@ class NativeFlowTest {
     val rule = createAndroidComposeRule<MainActivity>()
 
     private fun tagCount(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+
+    @After
+    fun clearSave() {
+        ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("sanguo", Context.MODE_PRIVATE).edit().clear().commit()
+    }
 
     private fun advance(ms: Long) {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
@@ -65,9 +76,25 @@ class NativeFlowTest {
             if (disc.isNotEmpty()) {
                 val txt = disc.first().config[SemanticsProperties.Text].joinToString("") { it.text }
                 val count = Regex("请弃 (\\d+) 张").find(txt)?.groupValues?.get(1)?.toInt() ?: 1
-                repeat(count) { i ->
-                    rule.onAllNodesWithTag("hand")[i].performClick()
-                    rule.waitForIdle()
+                // 手牌超过 6 张时 LazyRow 只渲染可见项，需要滑动才能点到后面的牌
+                val picked = mutableSetOf<String>()
+                var guard = 0
+                while (picked.size < count && guard++ < 20) {
+                    val nodes = rule.onAllNodesWithTag("hand").fetchSemanticsNodes()
+                    var clicked = false
+                    for (i in nodes.indices) {
+                        val label = nodes[i].config[SemanticsProperties.Text].joinToString("") { it.text }
+                        if (picked.add(label)) {
+                            rule.onAllNodesWithTag("hand")[i].performClick()
+                            rule.waitForIdle()
+                            clicked = true
+                            break
+                        }
+                    }
+                    if (!clicked) {
+                        rule.onAllNodesWithTag("hand")[0].performTouchInput { swipeLeft() }
+                        rule.waitForIdle()
+                    }
                 }
                 discards++
                 continue

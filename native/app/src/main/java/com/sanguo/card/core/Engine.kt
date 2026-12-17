@@ -398,17 +398,24 @@ class Game(val seed: Int, private val agents: List<Agent>) {
     }
 
     // ---------- 出牌阶段 ----------
+    /** 转化类技能：这张牌能否当【杀】使用 */
+    private fun canConvertToSha(p: Player, c: Card): Boolean =
+        (p.general == General.GUANYU && c.suit.red && c.name != "杀") ||
+            (p.general == General.ZHAOYUN && c.name == "闪")
+
     private fun legalPlayActions(p: Player): List<PlayOption> {
         val acts = mutableListOf<PlayOption>()
         for (c in p.hand) {
             val meta = META[c.name] ?: continue
-            if (c.name == "闪" || c.name == "桃" || c.name == "无懈可击") continue
 
+            // 普通用法（闪/桃/无懈可击 在出牌阶段不能直接使用）
             when {
+                c.name == "闪" || c.name == "桃" || c.name == "无懈可击" -> {}
                 c.name == "杀" -> {
-                    if (p.shaCount >= shaLimit(p)) continue
-                    for (t in players) {
-                        if (t.alive && t !== p && inRange(p, t)) acts += PlayOption(c.uid, listOf(t.id))
+                    if (p.shaCount < shaLimit(p)) {
+                        for (t in players) {
+                            if (t.alive && t !== p && inRange(p, t)) acts += PlayOption(c.uid, listOf(t.id))
+                        }
                     }
                 }
                 meta.kind == CardKind.EQUIP -> acts += PlayOption(c.uid, emptyList())
@@ -428,6 +435,13 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 }
                 c.name == "乐不思蜀" -> {
                     for (t in players) if (t.alive && t !== p && t.judgeZone.none { it.name == "乐不思蜀" }) acts += PlayOption(c.uid, listOf(t.id))
+                }
+            }
+
+            // 转化类技能：武圣（红牌当杀）/ 龙胆（闪当杀）
+            if (canConvertToSha(p, c) && p.shaCount < shaLimit(p)) {
+                for (t in players) {
+                    if (t.alive && t !== p && inRange(p, t)) acts += PlayOption(c.uid, listOf(t.id), "杀")
                 }
             }
         }
@@ -451,7 +465,9 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 is Action.PlayCard -> {
                     val card = p.hand.firstOrNull { it.uid == ans.cardId } ?: continue
                     val target = ans.targets.firstOrNull()?.let { id -> players.getOrNull(id) }
-                    playCard(p, card, target)
+                    val asName = if (ans.asName == "杀" && canConvertToSha(p, card) && p.shaCount < shaLimit(p)) "杀" else ""
+                    if (ans.asName.isNotEmpty() && asName.isEmpty()) continue // 非法转化，忽略
+                    playCard(p, card, target, asName)
                     if (p.hand.isEmpty()) break
                 }
                 is Action.UseSkill -> {
@@ -479,8 +495,9 @@ class Game(val seed: Int, private val agents: List<Agent>) {
         }
     }
 
-    private suspend fun playCard(p: Player, card: Card, target: Player?) {
-        val meta = META[card.name] ?: return
+    private suspend fun playCard(p: Player, card: Card, target: Player?, asName: String = "") {
+        val name = if (asName == "杀") "杀" else card.name
+        val meta = META[name] ?: return
 
         if (meta.kind == CardKind.EQUIP) {
             removeFromHand(p, card)
@@ -494,12 +511,15 @@ class Game(val seed: Int, private val agents: List<Agent>) {
             return
         }
 
-        if (card.name == "杀") {
+        if (name == "杀") {
             val tgt = target ?: return
             removeFromHand(p, card)
             toDiscard(card)
             p.shaCount++
-            log("${p.name} 对 ${tgt.name} 使用【杀】")
+            log(
+                if (asName == "杀") "${p.name} 发动【${p.general.skill}】，将【${card.name}】当【杀】对 ${tgt.name} 使用"
+                else "${p.name} 对 ${tgt.name} 使用【杀】"
+            )
             recordEvent(p, tgt, "harm")
             emit("attack", "${p.name} → ${tgt.name}【杀】", tgt.id)
             sync()
@@ -509,7 +529,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
             return
         }
 
-        if (card.name == "决斗") {
+        if (name == "决斗") {
             val tgt = target ?: return
             removeFromHand(p, card)
             toDiscard(card)
@@ -694,7 +714,17 @@ class Game(val seed: Int, private val agents: List<Agent>) {
     private suspend fun requireCard(p: Player, need: String, reason: String, ignoreArmor: Boolean = false): Boolean {
         while (true) {
             val actions = mutableListOf<RespondOption>()
+            // 本名牌在前，转化牌在后（AI 优先用真牌）
             p.hand.filter { it.name == need }.forEach { actions += RespondOption(RespondKind.CARD, it.uid) }
+            for (c in p.hand) {
+                val asName = when {
+                    need == "闪" && p.general == General.ZHAOYUN && c.name == "杀" -> "闪"
+                    need == "杀" && p.general == General.ZHAOYUN && c.name == "闪" -> "杀"
+                    need == "杀" && p.general == General.GUANYU && c.suit.red && c.name != "杀" -> "杀"
+                    else -> ""
+                }
+                if (asName.isNotEmpty()) actions += RespondOption(RespondKind.CARD, c.uid, asName)
+            }
             if (need == "闪" && !ignoreArmor && p.equips[Slot.ARMOR]?.name == "八卦阵") {
                 actions += RespondOption(RespondKind.BAGUA)
             }
@@ -717,9 +747,13 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 }
                 is Action.RespondCard -> {
                     val card = p.hand.firstOrNull { it.uid == ans.cardId } ?: continue
+                    val opt = actions.firstOrNull { it.kind == RespondKind.CARD && it.cardId == card.uid } ?: continue
                     removeFromHand(p, card)
                     toDiscard(card)
-                    log("${p.name} 打出【${card.name}】")
+                    log(
+                        if (opt.asName.isNotEmpty()) "${p.name} 发动【${p.general.skill}】，将【${card.name}】当【${opt.asName}】打出"
+                        else "${p.name} 打出【${card.name}】"
+                    )
                     sync()
                     return true
                 }

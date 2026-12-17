@@ -14,4 +14,13 @@ enum class General(val label: String, val hp: Int, val skill: String, val desc: 
     SIMAYI("司马懿", 3, "反馈", "受到伤害后，获得伤害来源的一张牌。", Timing.AFTER_DAMAGED),
     MACHAO("马超", 4, "马术", "你计算与其他角色的距离 -1。", null),
     HUANGYUEYING("黄月英", 3, "集智", "使用非延时锦囊牌时摸一张牌。", Timing.ON_TRICK_USED),
+    GUANYU("关羽", 4, "武圣", "你可以将一张红色手牌当【杀】使用或打出。", null),
+    ZHAOYUN("赵云", 4, "龙胆", "你可以将【杀】当【闪】、【闪】当【杀】使用或打出。", null),
+}
+
+/** 对局难度：影响 AI 的推断方式与是否肯下重手 */
+enum class Difficulty(val label: String, val desc: String) {
+    EASY("简单", "凭直觉出牌，不会用锦囊反制，适合新手"),
+    NORMAL("普通", "根据公开行为推断身份，会配合与反制"),
+    HARD("困难", "推断更敏锐，出牌更狠，救援更积极"),
 }

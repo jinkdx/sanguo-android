@@ -4,8 +4,9 @@ package com.sanguo.card.core
 
 enum class RespondKind { CARD, BAGUA, PASS }
 
-data class PlayOption(val cardId: Int, val targets: List<Int>)
-data class RespondOption(val kind: RespondKind, val cardId: Int = -1)
+/** asName 非空表示转化牌：例如关羽把红色【桃】当【杀】用、赵云把【杀】当【闪】打 */
+data class PlayOption(val cardId: Int, val targets: List<Int>, val asName: String = "")
+data class RespondOption(val kind: RespondKind, val cardId: Int = -1, val asName: String = "")
 data class PickOption(val id: String, val label: String)
 data class SkillOption(val id: String, val label: String, val desc: String = "")
 
@@ -29,8 +30,8 @@ data class DiscardRequest(val count: Int, val cards: List<Int>) : Request
 data class PickRequest(val prompt: String, val targetId: Int, val options: List<PickOption>) : Request
 
 sealed interface Action {
-    data class PlayCard(val cardId: Int, val targets: List<Int> = emptyList()) : Action
-    data class RespondCard(val cardId: Int) : Action
+    data class PlayCard(val cardId: Int, val targets: List<Int> = emptyList(), val asName: String = "") : Action
+    data class RespondCard(val cardId: Int, val asName: String = "") : Action
     data class Discard(val cardIds: List<Int>) : Action
     data class Pick(val optionId: String) : Action
     data class UseSkill(val skillId: String) : Action
@@ -49,8 +50,8 @@ data class RecordedStep(val playerId: Int, val action: Action)
 
 /** 动作编码成一行紧凑文本，整局用 "|" 连接后存进 SharedPreferences */
 fun encodeAction(a: Action): String = when (a) {
-    is Action.PlayCard -> "P:${a.cardId}:${a.targets.joinToString(",")}"
-    is Action.RespondCard -> "R:${a.cardId}"
+    is Action.PlayCard -> "P:${a.cardId}:${a.targets.joinToString(",")}" + if (a.asName.isNotEmpty()) ":${a.asName}" else ""
+    is Action.RespondCard -> "R:${a.cardId}" + if (a.asName.isNotEmpty()) ":${a.asName}" else ""
     is Action.Discard -> "D:${a.cardIds.joinToString(",")}"
     is Action.Pick -> "K:${a.optionId}"
     is Action.UseSkill -> "U:${a.skillId}"
@@ -67,9 +68,12 @@ fun decodeAction(s: String): Action? {
         "P" -> {
             val parts = body.split(':')
             val targets = if (parts.size > 1 && parts[1].isNotEmpty()) parts[1].split(',').map { it.toInt() } else emptyList()
-            Action.PlayCard(parts[0].toInt(), targets)
+            Action.PlayCard(parts[0].toInt(), targets, parts.getOrNull(2) ?: "")
         }
-        "R" -> Action.RespondCard(body.toInt())
+        "R" -> {
+            val parts = body.split(':')
+            Action.RespondCard(parts[0].toInt(), parts.getOrNull(1) ?: "")
+        }
         "D" -> Action.Discard(if (body.isEmpty()) emptyList() else body.split(',').map { it.toInt() })
         "K" -> Action.Pick(body)
         "U" -> Action.UseSkill(body)

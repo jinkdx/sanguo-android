@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.sanguo.card.ai.Ai
 import com.sanguo.card.core.Action
 import com.sanguo.card.core.Agent
+import com.sanguo.card.core.Difficulty
 import com.sanguo.card.core.Game
 import com.sanguo.card.core.GameState
 import com.sanguo.card.core.HumanAgent
@@ -38,29 +39,42 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val _hasSave = MutableStateFlow(prefs.getString(KEY_SAVE, null) != null)
     val hasSave: StateFlow<Boolean> = _hasSave
 
+    private val _difficulty = MutableStateFlow(loadDifficulty())
+    val difficulty: StateFlow<Difficulty> = _difficulty
+
     private var gameJob: Job? = null
     private var collectJob: Job? = null
     private var recorder: MutableList<RecordedStep>? = null
 
-    fun newGame() = launchGame(randomSeed(), emptyList())
+    private fun loadDifficulty(): Difficulty =
+        runCatching { Difficulty.valueOf(prefs.getString(KEY_DIFF, null) ?: "") }.getOrDefault(Difficulty.NORMAL)
+
+    fun setDifficulty(d: Difficulty) {
+        _difficulty.value = d
+        prefs.edit().putString(KEY_DIFF, d.name).apply()
+    }
+
+    fun newGame() = launchGame(randomSeed(), emptyList(), _difficulty.value)
 
     fun continueGame() {
         val saved = prefs.getString(KEY_SAVE, null) ?: return
-        val (seed, steps) = SaveCodec.decode(saved) ?: return
-        launchGame(seed, steps)
+        val (seed, diffName, steps) = SaveCodec.decode(saved) ?: return
+        val diff = runCatching { Difficulty.valueOf(diffName) }.getOrDefault(Difficulty.NORMAL)
+        _difficulty.value = diff
+        launchGame(seed, steps, diff)
     }
 
     fun showStart() {
         _atStart.value = true
     }
 
-    private fun launchGame(seed: Int, steps: List<RecordedStep>) {
+    private fun launchGame(seed: Int, steps: List<RecordedStep>, diff: Difficulty) {
         gameJob?.cancel()
         collectJob?.cancel()
         human.cancelPending()
 
         val cursor = AtomicInteger(0)
-        val live = listOf<Agent>(human, Ai(420), Ai(420), Ai(420), Ai(420))
+        val live = listOf<Agent>(human, Ai(420, diff), Ai(420, diff), Ai(420, diff), Ai(420, diff))
         val agents = live.mapIndexed { i, a -> ReplayingAgent(i, steps, cursor, a) }
 
         val rec = mutableListOf<RecordedStep>().apply { addAll(steps) }
@@ -70,7 +84,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         collectJob = viewModelScope.launch {
             game.state.collect { s ->
                 _state.value = s
-                persist(seed, rec, s)
+                persist(seed, rec, diff, s)
             }
         }
         _atStart.value = false
@@ -78,7 +92,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         gameJob = viewModelScope.launch { game.start() }
     }
 
-    private fun persist(seed: Int, rec: MutableList<RecordedStep>, s: GameState) {
+    private fun persist(seed: Int, rec: MutableList<RecordedStep>, diff: Difficulty, s: GameState) {
         if (s.finished) {
             if (prefs.contains(KEY_SAVE)) {
                 prefs.edit().remove(KEY_SAVE).apply()
@@ -86,7 +100,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        prefs.edit().putString(KEY_SAVE, SaveCodec.encode(seed, rec)).apply()
+        prefs.edit().putString(KEY_SAVE, SaveCodec.encode(seed, rec, diff.name)).apply()
         if (!_hasSave.value) _hasSave.value = true
     }
 
@@ -100,7 +114,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        private const val KEY_SAVE = "save_v4"
+        private const val KEY_SAVE = "save_v5"
+        private const val KEY_DIFF = "difficulty"
         private fun randomSeed() = Random.nextInt(0, 1_000_000)
     }
 }
