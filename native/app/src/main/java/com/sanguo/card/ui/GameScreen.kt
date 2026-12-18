@@ -196,7 +196,7 @@ fun GameScreen(vm: GameViewModel) {
                 )
             }
 
-            LogBox(state.log, Modifier.weight(1f).padding(horizontal = 10.dp))
+            LogBox(state.log, Modifier.weight(1f).padding(horizontal = 10.dp), onOpenAll = { showBattleLog = true })
 
             if (me != null) {
                 Box {
@@ -344,17 +344,23 @@ private fun TopBar(state: GameState, onRestart: () -> Unit, onRules: () -> Unit,
         Text("回合 ${max(1, state.turn)}", color = Dim, fontSize = 11.sp, softWrap = false)
         Spacer(Modifier.width(8.dp))
         TopAction("规则", onRules)
-        TopAction("战报", onLog)
+        TopAction("战报", onLog, highlighted = true)
         TopAction("设置", onSettings)
         TopAction("首页", onRestart)
     }
 }
 
 @Composable
-private fun TopAction(label: String, onClick: () -> Unit) {
+private fun TopAction(label: String, onClick: () -> Unit, highlighted: Boolean = false) {
+    val shape = RoundedCornerShape(6.dp)
     Text(
-        label, color = Gold.copy(alpha = 0.85f), fontSize = 12.sp, softWrap = false,
-        modifier = Modifier.clickable { onClick() }.padding(horizontal = 4.dp, vertical = 4.dp)
+        label, color = if (highlighted) Color(0xFF1A1408) else Gold.copy(alpha = 0.85f), fontSize = 12.sp, softWrap = false,
+        fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .then(if (highlighted) Modifier.background(Gold, shape) else Modifier)
+            .clickable { onClick() }
+            .padding(horizontal = if (highlighted) 7.dp else 4.dp, vertical = 4.dp)
     )
 }
 
@@ -568,7 +574,12 @@ private fun BattleLogDialog(log: List<String>, onClose: () -> Unit) {
             ) {
                 if (log.isEmpty()) Text("暂无记录", color = Dim, fontSize = 12.sp)
                 log.forEach { line ->
-                    Text(line, color = Color(0xFFC6D0D9), fontSize = 12.sp, lineHeight = 18.sp)
+                    val (color, bold) = logStyle(line)
+                    if (line.startsWith("──")) {
+                        Text(line, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Text(line, color = color, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -723,29 +734,80 @@ private fun EquipChip(name: String) {
 }
 
 @Composable
-private fun LogBox(log: List<String>, modifier: Modifier = Modifier) {
+private fun LogBox(log: List<String>, modifier: Modifier = Modifier, onOpenAll: () -> Unit = {}) {
     val listState = rememberLazyListState()
-    val shown = remember(log) { log.takeLast(60) }
+    val shown = remember(log) { log.takeLast(80) }
     LaunchedEffect(shown.size, shown.lastOrNull()) {
         if (shown.isNotEmpty()) listState.scrollToItem(shown.size - 1)
     }
     val shape = RoundedCornerShape(10.dp)
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF10151A), shape)
-            .border(1.dp, Line, shape)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .background(Color(0xFF0E1318), shape)
+            .border(1.dp, Line, shape),
     ) {
-        itemsIndexed(shown) { idx, line ->
+        // 战报标题栏：一眼看到，点右侧可展开完整战报
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .background(Color(0xFF1A222A), RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("实时战报", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            Text("第 ${max(1, log.size)} 条", color = Dim, fontSize = 10.sp)
+            Spacer(Modifier.weight(1f))
             Text(
-                line,
-                color = if (idx == shown.lastIndex) TextMain else Color(0xFFB9C4CD),
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
+                "查看全部 ›", color = Gold.copy(alpha = 0.9f), fontSize = 11.sp,
+                modifier = Modifier.clickable { onOpenAll() }.padding(horizontal = 2.dp, vertical = 2.dp),
             )
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            itemsIndexed(shown) { idx, line ->
+                val isLast = idx == shown.lastIndex
+                val (color, bold) = logStyle(line)
+                if (line.startsWith("──")) {
+                    Text(
+                        line, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    )
+                } else {
+                    Text(
+                        line,
+                        color = if (isLast) Color(0xFFFFFFFF) else color,
+                        fontSize = if (isLast) 13.sp else 12.sp,
+                        fontWeight = if (isLast || bold) FontWeight.SemiBold else FontWeight.Normal,
+                        lineHeight = 19.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isLast) Modifier.background(Color(0xFF1F2A33), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp) else Modifier)
+                            .padding(vertical = 1.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 战报行按内容着色：伤害/阵亡红、回复/摸牌绿、技能与出牌金、判定紫 */
+private fun logStyle(line: String): Pair<Color, Boolean> {
+    return when {
+        line.contains("阵亡") || line.contains("濒死") || line.contains("失败") ->
+            Color(0xFFFF7A6B) to true
+        line.contains("受到") || line.contains("伤害") || line.contains("失去") || line.contains("弃置所有") || line.contains("弃置") ->
+            Color(0xFFFF8F80) to true
+        line.contains("回复") || line.contains("脱离濒死") || line.contains("摸") || line.contains("获得") || line.contains("救") ->
+            Color(0xFF7FD6A8) to false
+        line.contains("发动【") || line.contains("使用【") || line.contains("打出【") || line.contains("装备【") || line.contains("重铸") || line.contains("已使用【") ->
+            Color(0xFFF0E0B0) to true
+        line.contains("判定") || line.contains("改判") || line.contains("生效") || line.contains("失效") || line.contains("抵消") || line.contains("传导") ->
+            Color(0xFFCBA8F2) to false
+        else -> Color(0xFFB9C4CD) to false
     }
 }
 
