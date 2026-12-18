@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -275,29 +276,37 @@ fun GameScreen(vm: GameViewModel) {
 private fun Banner(fx: Fx) {
     var visible by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("card") }
     LaunchedEffect(fx.seq) {
         if (fx.seq > 0 && fx.kind in setOf("attack", "card", "judge", "win", "lose")) {
             text = fx.text
+            kind = fx.kind
             visible = true
-            delay(1300)
+            delay(1600)
             visible = false
         }
+    }
+    val accent = when (kind) {
+        "attack", "lose" -> Color(0xFFFF6B5A)
+        "judge" -> Color(0xFFC9A2F5)
+        "win" -> Color(0xFF6FDDA0)
+        else -> Gold
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { -it },
-            exit = fadeOut(tween(300)) + slideOutVertically(tween(300)) { -it },
+            enter = fadeIn(tween(140)) + scaleIn(tween(200), initialScale = 0.82f) + slideInVertically(tween(200)) { -it },
+            exit = fadeOut(tween(320)) + slideOutVertically(tween(320)) { -it },
         ) {
             Box(
                 modifier = Modifier
-                    .padding(top = 48.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xE6262F36))
-                    .border(1.dp, Gold.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(top = 64.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xF21A2128))
+                    .border(2.dp, accent, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
             ) {
-                Text(text, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(text, color = accent, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
             }
         }
     }
@@ -764,6 +773,32 @@ private fun LogBox(log: List<String>, modifier: Modifier = Modifier, onOpenAll: 
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+
+        // 最新动态：本局刚发生的事，大字置顶常驻，不会错过
+        val latest = shown.lastOrNull { !it.startsWith("──") } ?: shown.lastOrNull()
+        if (latest != null) {
+            val (lc, lb) = logStyle(latest)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+                    .background(lc.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                    .border(1.dp, lc.copy(alpha = 0.55f), RoundedCornerShape(8.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(5.dp).height(38.dp).background(lc, RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
+                    Text("最新动态", color = lc.copy(alpha = 0.9f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        latest, color = Color(0xFFFFFFFF), fontSize = 16.sp,
+                        fontWeight = if (lb || lc != Color(0xFFB9C4CD)) FontWeight.Bold else FontWeight.SemiBold,
+                        lineHeight = 22.sp,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Line.copy(alpha = 0.6f)))
+
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -774,20 +809,30 @@ private fun LogBox(log: List<String>, modifier: Modifier = Modifier, onOpenAll: 
                 if (line.startsWith("──")) {
                     Text(
                         line, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                     )
                 } else {
-                    Text(
-                        line,
-                        color = if (isLast) Color(0xFFFFFFFF) else color,
-                        fontSize = if (isLast) 13.sp else 12.sp,
-                        fontWeight = if (isLast || bold) FontWeight.SemiBold else FontWeight.Normal,
-                        lineHeight = 19.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (isLast) Modifier.background(Color(0xFF1F2A33), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp) else Modifier)
-                            .padding(vertical = 1.dp),
-                    )
+                    val strong = bold || color != Color(0xFFB9C4CD)
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (isLast) Modifier.background(Color(0xFF1F2A33), RoundedCornerShape(4.dp)) else Modifier)
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            Modifier.padding(top = 3.dp).width(3.dp).height(16.dp)
+                                .background(if (strong) color else Color.Transparent, RoundedCornerShape(2.dp))
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            line,
+                            color = if (isLast) Color(0xFFFFFFFF) else color,
+                            fontSize = if (isLast) 14.sp else 13.sp,
+                            fontWeight = if (isLast || strong) FontWeight.Bold else FontWeight.Normal,
+                            lineHeight = 20.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -796,6 +841,9 @@ private fun LogBox(log: List<String>, modifier: Modifier = Modifier, onOpenAll: 
 
 /** 战报行按内容着色：伤害/阵亡红、回复/摸牌绿、技能与出牌金、判定紫 */
 private fun logStyle(line: String): Pair<Color, Boolean> {
+    if (line.startsWith("牌局开始") || line.startsWith("你是") || line.startsWith("消灭") || line.startsWith("对局结束") && line.contains("获胜") && false) {
+        return Color(0xFFB9C4CD) to false
+    }
     return when {
         line.contains("阵亡") || line.contains("濒死") || line.contains("失败") ->
             Color(0xFFFF7A6B) to true
