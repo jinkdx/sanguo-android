@@ -119,6 +119,8 @@ fun GameScreen(vm: GameViewModel) {
     val musicOn by vm.musicOn.collectAsState()
     val stats by vm.stats.collectAsState()
     val guide by vm.guideNeeded.collectAsState()
+    val pace by vm.pace.collectAsState()
+    val paused by vm.paused.collectAsState()
 
     // 每个新请求重置选择状态
     var selected by remember(prompt?.seq) { mutableStateOf<Int?>(null) }
@@ -177,6 +179,8 @@ fun GameScreen(vm: GameViewModel) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             TopBar(
                 state,
+                paused = paused,
+                onPause = { vm.togglePause() },
                 onRestart = { vm.showStart() },
                 onRules = { showRules = true },
                 onLog = { showBattleLog = true },
@@ -252,15 +256,36 @@ fun GameScreen(vm: GameViewModel) {
         // 出牌横幅：谁对谁用了什么
         Banner(fx)
 
+        // 暂停提示：醒目的悬浮条
+        if (paused && !state.finished) {
+            Box(
+                Modifier.fillMaxSize().padding(top = 110.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xF2262F36))
+                        .border(1.5.dp, Gold, RoundedCornerShape(16.dp))
+                        .clickable { vm.setPaused(false) }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("已暂停 · 点此继续", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         skillDetail?.let { p -> SkillDialog(p) { skillDetail = null } }
 
         if (showBattleLog) BattleLogDialog(state.log) { showBattleLog = false }
 
         if (showSettings) {
             SettingsDialog(
-                soundOn = soundOn, musicOn = musicOn, stats = stats,
+                soundOn = soundOn, musicOn = musicOn, stats = stats, pace = pace,
                 onSound = { vm.setSound(it) },
                 onMusic = { vm.setMusic(it) },
+                onPace = { vm.setPace(it) },
                 onResetStats = { vm.resetStats() },
                 onClose = { showSettings = false },
             )
@@ -343,7 +368,10 @@ private fun FloatText(fx: Fx, targetId: Int) {
 }
 
 @Composable
-private fun TopBar(state: GameState, onRestart: () -> Unit, onRules: () -> Unit, onLog: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(
+    state: GameState, paused: Boolean, onPause: () -> Unit,
+    onRestart: () -> Unit, onRules: () -> Unit, onLog: () -> Unit, onSettings: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -351,7 +379,8 @@ private fun TopBar(state: GameState, onRestart: () -> Unit, onRules: () -> Unit,
         Text("牌堆 ${state.deckCount} · 弃牌 ${state.discardCount}", color = Dim, fontSize = 11.sp, softWrap = false)
         Spacer(Modifier.weight(1f))
         Text("回合 ${max(1, state.turn)}", color = Dim, fontSize = 11.sp, softWrap = false)
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
+        TopAction(if (paused) "继续" else "暂停", onPause, highlighted = paused)
         TopAction("规则", onRules)
         TopAction("战报", onLog, highlighted = true)
         TopAction("设置", onSettings)
@@ -600,8 +629,9 @@ private fun BattleLogDialog(log: List<String>, onClose: () -> Unit) {
 /** 设置：音效 / 音乐开关 + 战绩查看与清空 */
 @Composable
 private fun SettingsDialog(
-    soundOn: Boolean, musicOn: Boolean, stats: GameStats,
-    onSound: (Boolean) -> Unit, onMusic: (Boolean) -> Unit, onResetStats: () -> Unit, onClose: () -> Unit,
+    soundOn: Boolean, musicOn: Boolean, stats: GameStats, pace: Pace,
+    onSound: (Boolean) -> Unit, onMusic: (Boolean) -> Unit, onPace: (Pace) -> Unit,
+    onResetStats: () -> Unit, onClose: () -> Unit,
 ) {
     Box(
         modifier = Modifier.fillMaxSize().background(Color(0xCC080B0E))
@@ -626,6 +656,26 @@ private fun SettingsDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("背景音乐", color = TextMain, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 ToggleButton("音乐", on = musicOn, tag = "toggle-music", onToggle = onMusic)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("出牌节奏（AI 每步停顿）", color = TextMain, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pace.entries.forEach { p ->
+                    val on = p == pace
+                    Box(
+                        modifier = Modifier
+                            .weight(1f).height(34.dp)
+                            .testTag("pace-${p.name}")
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (on) Gold else Color(0xFF2B343C))
+                            .border(1.dp, if (on) Gold else Line, RoundedCornerShape(9.dp))
+                            .clickable { onPace(p) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(p.label, color = if (on) Color(0xFF10151A) else TextMain, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
             Text(

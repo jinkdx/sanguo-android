@@ -93,8 +93,18 @@ class NativeUiTest {
         rule.waitForIdle()
         rule.onNodeWithText("音效").assertExists()
         rule.onNodeWithText("背景音乐").assertExists()
+        rule.onNodeWithText("出牌节奏（AI 每步停顿）").assertExists()
+        rule.onNodeWithText("标准").assertExists()
         rule.onNodeWithText("关闭").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("结束出牌").assertExists()
+
+        // 暂停与继续：暂停后出现悬浮提示，点击即恢复
+        rule.onNodeWithText("暂停").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("已暂停 · 点此继续").assertExists()
+        rule.onNodeWithText("已暂停 · 点此继续").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("暂停").assertExists()
     }
 }

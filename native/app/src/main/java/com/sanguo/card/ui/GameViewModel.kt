@@ -18,9 +18,25 @@ import com.sanguo.card.core.SaveCodec
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+
+/** AI 出牌节奏：慢速适合看清每一步，快速适合老手连打 */
+enum class Pace(val label: String, val ms: Long) {
+    SLOW("慢", 950),
+    STANDARD("标准", 560),
+    FAST("快", 300),
+}
+
+/** 暂停开关：暂停后 AI 在每个决策点等待，直到恢复，保证每一步都看得清 */
+private class PausableAgent(private val inner: Agent, private val paused: StateFlow<Boolean>) : Agent {
+    override suspend fun choose(playerId: Int, req: com.sanguo.card.core.Request, state: GameState): Action {
+        paused.first { !it }
+        return inner.choose(playerId, req, state)
+    }
+}
 
 /** 本地战绩：总对局数与主公（玩家）获胜局数 */
 data class GameStats(val total: Int = 0, val wins: Int = 0) {
@@ -59,6 +75,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** 首局新手提示是否还需要展示 */
     private val _guideNeeded = MutableStateFlow(!prefs.getBoolean(KEY_GUIDE, false))
     val guideNeeded: StateFlow<Boolean> = _guideNeeded
+
+    private val _pace = MutableStateFlow(
+        runCatching { Pace.valueOf(prefs.getString(KEY_PACE, null) ?: "") }.getOrDefault(Pace.STANDARD)
+    )
+    val pace: StateFlow<Pace> = _pace
+
+    /** 暂停中：AI 停在下一个决策点之前，人类仍可自由出牌 */
+    private val _paused = MutableStateFlow(false)
+    val paused: StateFlow<Boolean> = _paused
+
+    fun setPace(p: Pace) {
+        _pace.value = p
+        prefs.edit().putString(KEY_PACE, p.name).apply()
+    }
+
+    fun setPaused(paused: Boolean) {
+        _paused.value = paused
+    }
+
+    fun togglePause() {
+        _paused.value = !_paused.value
+    }
 
     private var resultRecorded = false
 
@@ -122,6 +160,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showStart() {
+        _paused.value = false
         _atStart.value = true
     }
 
@@ -131,7 +170,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         human.cancelPending()
 
         val cursor = AtomicInteger(0)
-        val live = listOf<Agent>(human, Ai(420, diff), Ai(420, diff), Ai(420, diff), Ai(420, diff))
+        val ms = _pace.value.ms
+        _paused.value = false
+        val live = listOf<Agent>(
+            human,
+            PausableAgent(Ai(ms, diff), _paused),
+            PausableAgent(Ai(ms, diff), _paused),
+            PausableAgent(Ai(ms, diff), _paused),
+            PausableAgent(Ai(ms, diff), _paused),
+        )
         val agents = live.mapIndexed { i, a -> ReplayingAgent(i, steps, cursor, a) }
 
         val rec = mutableListOf<RecordedStep>().apply { addAll(steps) }
@@ -180,6 +227,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_TOTAL = "stat_total"
         private const val KEY_WINS = "stat_wins"
         private const val KEY_GUIDE = "guide_seen"
+        private const val KEY_PACE = "pace"
         private fun randomSeed() = Random.nextInt(0, 1_000_000)
     }
 }
