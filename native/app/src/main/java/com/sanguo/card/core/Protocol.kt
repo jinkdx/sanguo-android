@@ -2,7 +2,7 @@ package com.sanguo.card.core
 
 // 引擎与外部（UI / AI）之间的协议：请求 + 动作
 
-enum class RespondKind { CARD, BAGUA, PASS }
+enum class RespondKind { CARD, BAGUA, PASS, SKILL }
 
 /** asName 非空表示转化牌：例如关羽把红色【桃】当【杀】用、赵云把【杀】当【闪】打 */
 data class PlayOption(val cardId: Int, val targets: List<Int>, val asName: String = "", val recast: Boolean = false)
@@ -29,7 +29,7 @@ data class RespondRequest(
     val judgeSuit: String = "",
     val judgeRank: Int = 0,
 ) : Request
-data class DiscardRequest(val count: Int, val cards: List<Int>) : Request
+data class DiscardRequest(val count: Int, val cards: List<Int>, val prompt: String = "") : Request
 data class PickRequest(val prompt: String, val targetId: Int, val options: List<PickOption>) : Request
 
 sealed interface Action {

@@ -14,6 +14,7 @@ import com.sanguo.card.core.RespondKind
 import com.sanguo.card.core.RespondRequest
 import com.sanguo.card.core.Role
 import com.sanguo.card.core.Slot
+import com.sanguo.card.core.isShaName
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
@@ -30,6 +31,10 @@ private val VALUE: Map<String, Double> = mapOf(
     "乐不思蜀" to 2.0, "南蛮入侵" to 2.0, "万箭齐发" to 2.0, "桃园结义" to 2.0,
     "的卢" to 1.5, "赤兔" to 1.5, "闪电" to 1.0, "无懈可击" to 3.5,
     "借刀杀人" to 2.2, "五谷丰登" to 2.0, "铁索连环" to 1.2, "火攻" to 2.4,
+    "酒" to 3.6, "火杀" to 3.1, "雷杀" to 3.1, "兵粮寸断" to 2.2,
+    "藤甲" to 4.2, "白银狮子" to 3.8, "仁王盾" to 4.0,
+    "贯石斧" to 3.6, "青龙偃月刀" to 3.6, "方天画戟" to 3.4, "麒麟弓" to 3.4,
+    "雌雄双股剑" to 3.4, "朱雀羽扇" to 3.2, "寒冰剑" to 3.2, "古锭刀" to 3.4,
 )
 
 private fun dist(state: GameState, a: PlayerView, b: PlayerView): Int {
@@ -216,9 +221,21 @@ class Ai(
                 continue
             }
             val targets = a.targets.mapNotNull { ctx.state.players.getOrNull(it) }
-            // 转化牌按转化后的牌名估值（武圣 / 龙胆 当【杀】）
+            // 转化牌按转化后的牌名估值（武圣 / 龙胆 当【杀】、朱雀羽扇当【火杀】）
             val effName = a.asName.ifEmpty { card.name }
-            val score = scoreCard(ctx, effName, targets)
+            val score = when {
+                // 方天画戟多目标【杀】：逐个目标评估，有友军则不出
+                effName == "杀" && targets.size > 1 -> {
+                    val each = targets.map { scoreCard(ctx, "杀", listOf(it)) }
+                    if (each.any { it < 0 }) -5.0 else each.sum() * 0.7
+                }
+                // 铁索连环双目标：只连未连环的敌人
+                effName == "铁索连环" && targets.size > 1 -> {
+                    if (targets.any { it.chained } || targets.any { hostile(ctx, it) <= 0.1 }) -1.0
+                    else 2.0 + targets.sumOf { hostile(ctx, it) } * 1.2
+                }
+                else -> scoreCard(ctx, effName, targets)
+            }
             if (score > bestScore) {
                 bestScore = score
                 best = a
@@ -239,12 +256,18 @@ class Ai(
         val others = state.players.filter { it.alive && it.id != me.id }
 
         return when (name) {
-            "杀" -> {
+            "杀", "火杀", "雷杀" -> {
                 if (tgt == null) return 0.0
                 if (h < -0.2) return -5.0
+                val armor = tgt.equips[Slot.ARMOR]?.name
+                // 藤甲：普通杀无效，火杀伤害 +1
+                if (name == "杀" && armor == "藤甲") return -4.0
+                if (name != "火杀" && armor == "仁王盾") return -1.0
                 var s = 3 + h * 4
                 if (tgt.hp <= 1) s += 3
-                if (tgt.equips[Slot.ARMOR]?.name == "八卦阵") s -= 0.8
+                if (armor == "八卦阵") s -= 0.8
+                if (name == "火杀" && armor == "藤甲") s += 3.0
+                if (armor == "白银狮子" && tgt.hp > 2) s -= 0.6
                 if (h > 0.6) s += 1
                 if (difficulty == Difficulty.HARD) {
                     // 一步预判：手牌越少越可能没有【闪】
@@ -297,8 +320,25 @@ class Ai(
             "铁索连环" -> {
                 if (tgt == null) 0.0
                 else if (tgt.chained) -3.0
-                else if (h > 0.15) 2.4 + h * 1.2 else -1.0
+                else if (h > 0.15) 2.2 + h * 1.2 else -1.0
             }
+            "酒" -> {
+                if (me.drunk || me.jiuUsed) -1.0
+                else {
+                    val canSha = me.shaCount == 0 || me.general == com.sanguo.card.core.General.ZHANGFEI || me.equips[Slot.WEAPON]?.name == "诸葛连弩"
+                    val hasSha = canSha && me.hand.any { isShaName(it.name) }
+                    val range = me.equips[Slot.WEAPON]?.let { w ->
+                        when (w.name) {
+                            "诸葛连弩" -> 1; "青釭剑", "雌雄双股剑", "寒冰剑", "古锭刀" -> 2
+                            "贯石斧", "青龙偃月刀" -> 3; "方天画戟", "朱雀羽扇" -> 4; "麒麟弓" -> 5; else -> 1
+                        }
+                    } ?: 1
+                    val hasTarget = others.any { hostile(ctx, it) > 0.2 && dist(state, me, it) <= range }
+                    // 手里有杀且敌人在攻击范围内：先喝酒再出杀，让伤害 +1
+                    if (hasSha && hasTarget) 9.0 else 0.2
+                }
+            }
+            "兵粮寸断" -> if (tgt == null) 0.0 else if (h > 0.2) 2.5 + h * 2.5 else -4.0
             "火攻" -> {
                 if (tgt == null || tgt.hand.isEmpty()) 0.0
                 else if (h > 0.1) 2.4 + h * 3 else -4.0
@@ -306,8 +346,12 @@ class Ai(
             "乐不思蜀" -> if (tgt == null) 0.0 else if (h > 0.2) 2.5 + h * 3 else -4.0
             "闪电" -> 0.6
             "诸葛连弩" -> if (me.equips[Slot.WEAPON] != null) 3.5 else 4.5
-            "青釭剑" -> if (me.equips[Slot.WEAPON] != null) 2.8 else 4.2
+            "青釭剑", "贯石斧", "青龙偃月刀", "方天画戟", "麒麟弓", "雌雄双股剑", "朱雀羽扇", "寒冰剑", "古锭刀" ->
+                if (me.equips[Slot.WEAPON] != null) 2.6 else 3.8
             "八卦阵" -> if (me.equips[Slot.ARMOR] != null) 1.0 else 5.0
+            "藤甲" -> if (me.equips[Slot.ARMOR] != null) 1.0 else 4.4
+            "仁王盾" -> if (me.equips[Slot.ARMOR] != null) 1.0 else 4.2
+            "白银狮子" -> if (me.equips[Slot.ARMOR] != null) 1.0 else 3.6
             "的卢", "赤兔" -> 2.6
             else -> 0.0
         }
@@ -319,12 +363,39 @@ class Ai(
         val playable = req.actions.filter { it.kind != RespondKind.PASS }
         if (playable.isEmpty()) return Action.Pass
 
+        // 雌雄双股剑：被指定为目标的异性选择弃一张手牌，否则对方摸一张
+        if (req.need == "雌雄双股剑") {
+            val user = state.players.getOrNull(req.trickUser)
+            if (user != null && hostile(ctx, user) > 0.1) {
+                val cards = playable.filter { it.kind == RespondKind.CARD }
+                val low = cards.minByOrNull { o -> VALUE[me.hand.firstOrNull { it.uid == o.cardId }?.name] ?: 2.0 }
+                if (low != null) return Action.RespondCard(low.cardId)
+            }
+            return Action.Pass
+        }
+        // 武器确认类：贯石斧 / 麒麟弓 / 寒冰剑（actions 里是 SKILL 确认项）
+        if (req.need == "贯石斧" || req.need == "麒麟弓" || req.need == "寒冰剑") {
+            val tgt = state.players.getOrNull(req.trickTarget) ?: return Action.Pass
+            val skill = playable.firstOrNull { it.kind == RespondKind.SKILL } ?: return Action.Pass
+            val ok = when (req.need) {
+                "贯石斧" -> hostile(ctx, tgt) > 0.2 && me.hand.size >= 2
+                "麒麟弓" -> hostile(ctx, tgt) > 0.1
+                else -> hostile(ctx, tgt) > 0.25 &&
+                    (tgt.hand.size + tgt.equips.values.count { it != null }) >= 2
+            }
+            return if (ok) Action.RespondCard(skill.cardId) else Action.Pass
+        }
         if (req.need == "闪") {
             val a = playable[0]
             return if (a.kind == RespondKind.BAGUA) Action.Bagua else Action.RespondCard(a.cardId, a.asName)
         }
         if (req.need == "杀") {
             val a = playable[0]
+            // 青龙偃月刀：被闪抵消后是否追击同一目标
+            if (req.trickCard == "青龙偃月刀") {
+                val tgt = state.players.getOrNull(req.trickTarget) ?: return Action.Pass
+                return if (hostile(ctx, tgt) > 0.0) Action.RespondCard(a.cardId, a.asName) else Action.Pass
+            }
             // 借刀杀人：被要求对某人出【杀】，先看值不值得打、值不值得保武器
             if (req.trickCard == "借刀杀人") {
                 val victim = state.players.getOrNull(req.trickTarget) ?: return Action.Pass
@@ -375,7 +446,10 @@ class Ai(
         val allyThreshold = if (hard) -0.05 else -0.15
         return when (req.trickCard) {
             "无中生有" -> hostile(ctx, user) > goodThreshold
-            "决斗", "过河拆桥", "顺手牵羊", "乐不思蜀", "借刀杀人", "火攻" -> {
+            "五谷丰登" -> target != null && target.id != me.id && hostile(ctx, target) > goodThreshold
+            "铁索连环" -> target != null && !target.chained && hostile(ctx, user) > goodThreshold &&
+                (target.id == me.id || hostile(ctx, target) < allyThreshold)
+            "决斗", "过河拆桥", "顺手牵羊", "乐不思蜀", "兵粮寸断", "借刀杀人", "火攻" -> {
                 if (target == null || target.id == me.id) false
                 else hostile(ctx, target) < allyThreshold
             }
@@ -430,6 +504,12 @@ class Ai(
                 // 友方想要红桃以免跳过出牌，敌方想要非红桃
                 good = isHeart == ally
                 want = { c -> (c.suit == com.sanguo.card.core.Suit.HEART) == ally }
+            }
+            "兵粮寸断" -> {
+                // 友方想要梅花以免跳过摸牌，敌方想要非梅花
+                val isClub = suit == "CLUB"
+                good = isClub == ally
+                want = { c -> (c.suit == com.sanguo.card.core.Suit.CLUB) == ally }
             }
             "闪电" -> {
                 // 友方想避开黑桃 2~9，敌方想命中

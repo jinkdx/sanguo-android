@@ -129,19 +129,35 @@ fun GameScreen(vm: GameViewModel) {
     var showSettings by remember { mutableStateOf(false) }
     var showBattleLog by remember { mutableStateOf(false) }
 
+    val selectedCard = selected?.let { id -> me?.hand?.firstOrNull { it.uid == id } }
+    // 需要选多个目标的牌（铁索连环最多 2 人、方天画戟最多 3 人）：选中后点座位可多选
+    val multiOptions: List<PlayOption> = if (req is PlayRequest && selected != null && selectedCard?.name != "借刀杀人") {
+        req.actions.filter { it.cardId == selected && !it.recast && it.targets.size >= 2 && it.targets.distinct().size == it.targets.size }
+    } else emptyList()
+    val multiMode = multiOptions.isNotEmpty()
+    var pickedSeats by remember(prompt?.seq, selected) { mutableStateOf(listOf<Int>()) }
+
     // 出牌阶段选中手牌后，可直接点击座位卡选择目标（单目标类牌；转化的杀优先用普通用法）
-    val targetOptions: Map<Int, PlayOption> = if (req is PlayRequest && selected != null) {
-        req.actions
+    val targetOptions: Map<Int, PlayOption> = when {
+        req !is PlayRequest || selected == null -> emptyMap()
+        multiMode -> {
+            val singles = req.actions.filter { it.cardId == selected && !it.recast && it.targets.size == 1 }
+            val ids = (multiOptions + singles).flatMap { it.targets }.distinct()
+            ids.associateWith { id -> singles.firstOrNull { it.targets[0] == id } ?: multiOptions.first { id in it.targets } }
+        }
+        else -> req.actions
             .filter { it.cardId == selected && !it.recast && it.targets.size == 1 }
             .groupBy { it.targets[0] }
             .mapValues { (_, list) -> list.firstOrNull { it.asName.isEmpty() } ?: list.first() }
-    } else emptyMap()
+    }
 
     // 选中手牌后，给不能选的座位标出原因（距离 / 范围 / 无手牌等）
-    val selectedCard = selected?.let { id -> me?.hand?.firstOrNull { it.uid == id } }
     val selectedAsName = targetOptions.values.firstOrNull()?.asName ?: ""
-    val blockedHints: Map<Int, String> = if (req is PlayRequest && selectedCard != null && targetOptions.isNotEmpty() && me != null) {
-        val eff = selectedAsName.ifEmpty { selectedCard.name }
+    val blockedHints: Map<Int, String> = if (req is PlayRequest && selectedCard != null && targetOptions.isNotEmpty() && !multiMode && me != null) {
+        val eff = when {
+            selectedCard.name == "杀" || selectedCard.name == "火杀" || selectedCard.name == "雷杀" -> "杀"
+            else -> selectedAsName.ifEmpty { selectedCard.name }
+        }
         val hintMap = mutableMapOf<Int, String>()
         val range = attackRangeOf(me)
         for (p in state.players.drop(1)) {
@@ -161,6 +177,14 @@ fun GameScreen(vm: GameViewModel) {
                 }
                 eff == "火攻" -> if (p.hand.isEmpty()) "无手牌" else null
                 eff == "乐不思蜀" -> if (p.judgeZone.any { it.name == "乐不思蜀" }) "判定区已有" else null
+                eff == "兵粮寸断" -> {
+                    val d = distanceOf(me, p, state.players)
+                    when {
+                        p.judgeZone.any { it.name == "兵粮寸断" } -> "判定区已有"
+                        d > 1 -> "距离 $d · 需≤1"
+                        else -> null
+                    }
+                }
                 else -> null
             }
             if (h != null) hintMap[p.id] = h
@@ -192,10 +216,20 @@ fun GameScreen(vm: GameViewModel) {
                 SeatsGrid(
                     state.players, state.currentSeat, state.finished, fx,
                     targetOptions = targetOptions,
+                    pickedSeats = pickedSeats.toSet(),
                     blockedHints = blockedHints,
-                    onTarget = { opt ->
+                    onTarget = { seatId, opt ->
                         vm.sound.play("click")
-                        vm.submit(Action.PlayCard(opt.cardId, opt.targets, opt.asName))
+                        if (multiMode) {
+                            val maxPick = multiOptions.maxOf { it.targets.size }
+                            pickedSeats = when {
+                                seatId in pickedSeats -> pickedSeats - seatId
+                                pickedSeats.size >= maxPick -> pickedSeats
+                                else -> pickedSeats + seatId
+                            }
+                        } else {
+                            vm.submit(Action.PlayCard(opt.cardId, opt.targets, opt.asName))
+                        }
                     },
                     onSkill = { p -> skillDetail = p },
                 )
@@ -247,6 +281,7 @@ fun GameScreen(vm: GameViewModel) {
                 state = state,
                 req = req,
                 selected = selected,
+                pickedSeats = pickedSeats,
                 multiCount = multi.size,
                 submit = { action -> vm.submit(action) },
                 onCancel = { selected = null },
@@ -405,8 +440,8 @@ private fun TopAction(label: String, onClick: () -> Unit, highlighted: Boolean =
 @Composable
 private fun SeatsGrid(
     players: List<PlayerView>, currentSeat: Int, finished: Boolean, fx: Fx,
-    targetOptions: Map<Int, PlayOption>, blockedHints: Map<Int, String>,
-    onTarget: (PlayOption) -> Unit, onSkill: (PlayerView) -> Unit,
+    targetOptions: Map<Int, PlayOption>, pickedSeats: Set<Int>, blockedHints: Map<Int, String>,
+    onTarget: (Int, PlayOption) -> Unit, onSkill: (PlayerView) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
@@ -421,8 +456,9 @@ private fun SeatsGrid(
                         active = p.seat == currentSeat && !finished,
                         fx = fx,
                         targetable = opt != null,
+                        picked = p.id in pickedSeats,
                         blockedHint = if (opt == null) blockedHints[p.id] else null,
-                        onTarget = { if (opt != null) onTarget(opt) },
+                        onTarget = { if (opt != null) onTarget(p.id, opt) },
                         onSkill = { onSkill(p) },
                         modifier = Modifier.weight(1f).testTag("seat-${p.id}"),
                     )
@@ -434,11 +470,12 @@ private fun SeatsGrid(
 
 @Composable
 private fun SeatCard(
-    p: PlayerView, active: Boolean, fx: Fx, targetable: Boolean, blockedHint: String? = null,
+    p: PlayerView, active: Boolean, fx: Fx, targetable: Boolean, picked: Boolean = false, blockedHint: String? = null,
     onTarget: () -> Unit, onSkill: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
     val borderColor = when {
+        picked -> Gold
         targetable -> Color(0xFF7FD6A8)
         active -> Gold
         else -> Line
@@ -447,8 +484,8 @@ private fun SeatCard(
         Column(
             modifier = Modifier
                 .alpha(if (p.alive) 1f else 0.42f)
-                .background(if (targetable) Color(0xFF233830) else Panel, shape)
-                .border(if (active || targetable) 1.5.dp else 1.dp, borderColor, shape)
+                .background(if (picked) Color(0xFF3A3220) else if (targetable) Color(0xFF233830) else Panel, shape)
+                .border(if (picked) 2.dp else if (active || targetable) 1.5.dp else 1.dp, borderColor, shape)
                 .then(if (targetable) Modifier.clickable { onTarget() } else Modifier)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
@@ -488,10 +525,10 @@ private fun SeatCard(
         if (targetable) {
             Box(
                 Modifier.padding(top = 4.dp)
-                    .background(Color(0xFF2F6B52), RoundedCornerShape(4.dp))
+                    .background(if (picked) Gold else Color(0xFF2F6B52), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 1.dp)
             ) {
-                Text("点此作为目标", color = Color(0xFFD8FFE9), fontSize = 9.sp)
+                Text(if (picked) "已选为目标" else "点此作为目标", color = if (picked) Color(0xFF10151A) else Color(0xFFD8FFE9), fontSize = 9.sp, fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal)
             }
         } else if (blockedHint != null) {
             Box(
@@ -1043,6 +1080,7 @@ private fun ActionBar(
     state: GameState,
     req: Request?,
     selected: Int?,
+    pickedSeats: List<Int>,
     multiCount: Int,
     submit: (Action) -> Unit,
     onCancel: () -> Unit,
@@ -1067,29 +1105,51 @@ private fun ActionBar(
                 val zeroOpts = opts.filter { it.targets.isEmpty() }.map { it.asName }.distinct()
 
                 if (selected != null && card != null && (opts.isNotEmpty() || recast)) {
-                    if (targetOpts.isEmpty()) {
-                        zeroOpts.forEach { asName ->
-                            val label = if (asName.isNotEmpty()) "使用【${card.name}】当【${asName}】" else "使用【${card.name}】"
-                            Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.PlayCard(selected, emptyList(), asName)) }
+                    val multiOpts = opts.filter { it.targets.size >= 2 && it.targets.distinct().size == it.targets.size && card.name != "借刀杀人" }
+                    if (multiOpts.isNotEmpty()) {
+                        // 多目标选择：铁索连环（1~2 人）/ 方天画戟（最后一张杀，至多 3 人）
+                        val maxPick = multiOpts.maxOf { it.targets.size }
+                        val match = if (pickedSeats.isNotEmpty()) {
+                            opts.firstOrNull { it.targets.size == pickedSeats.size && it.targets.toSet() == pickedSeats.toSet() }
+                        } else null
+                        if (match != null) {
+                            val names = pickedSeats.mapNotNull { state.players.getOrNull(it)?.name }.joinToString("、")
+                            val label = if (card.name == "铁索连环") "连 $names" else "对 $names 出【${match.asName.ifEmpty { card.name }}】"
+                            Btn(label, BtnStyle.TARGET, tag = "btn-target") { submit(Action.PlayCard(selected, match.targets, match.asName)) }
                         }
+                        if (pickedSeats.size < maxPick) {
+                            Text(
+                                if (pickedSeats.isEmpty()) "点发绿光的座位卡选择目标（最多 $maxPick 人）"
+                                else "可再点一名座位一起结算（已选 ${pickedSeats.size}/$maxPick）",
+                                color = Dim, fontSize = 12.sp,
+                            )
+                        }
+                        Btn("取消", BtnStyle.GHOST, tag = "btn-cancel") { onCancel() }
                     } else {
-                        targetOpts.forEach { (tids, asName) ->
-                            val label = when {
-                                tids.size >= 2 -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"} 对 ${state.players.getOrNull(tids[1])?.name ?: "?"} 出【杀】"
-                                asName.isNotEmpty() -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"}（当【${asName}】）"
-                                else -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"}"
+                        if (targetOpts.isEmpty()) {
+                            zeroOpts.forEach { asName ->
+                                val label = if (asName.isNotEmpty()) "使用【${card.name}】当【${asName}】" else "使用【${card.name}】"
+                                Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.PlayCard(selected, emptyList(), asName)) }
                             }
-                            Btn(label, BtnStyle.TARGET, tag = "btn-target") {
-                                submit(Action.PlayCard(selected, tids, asName))
+                        } else {
+                            targetOpts.forEach { (tids, asName) ->
+                                val label = when {
+                                    tids.size >= 2 -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"} 对 ${state.players.getOrNull(tids[1])?.name ?: "?"} 出【杀】"
+                                    asName.isNotEmpty() -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"}（当【${asName}】）"
+                                    else -> "→ ${state.players.getOrNull(tids[0])?.name ?: "?"}"
+                                }
+                                Btn(label, BtnStyle.TARGET, tag = "btn-target") {
+                                    submit(Action.PlayCard(selected, tids, asName))
+                                }
                             }
                         }
-                    }
-                    if (recast) {
-                        Btn("重铸【${card.name}】（弃置并摸一张）", BtnStyle.OK, tag = "btn-recast") {
-                            submit(Action.Recast(selected))
+                        if (recast) {
+                            Btn("重铸【${card.name}】（弃置并摸一张）", BtnStyle.OK, tag = "btn-recast") {
+                                submit(Action.Recast(selected))
+                            }
                         }
+                        Btn("取消", BtnStyle.GHOST, tag = "btn-cancel") { onCancel() }
                     }
-                    Btn("取消", BtnStyle.GHOST, tag = "btn-cancel") { onCancel() }
                 } else {
                     val hint = if (selected != null && targetOpts.isNotEmpty()) "点发绿光的座位卡，或点下方按钮选择目标" else "出牌阶段：点手牌→再点目标"
                     Text(hint, color = Dim, fontSize = 12.sp)
@@ -1108,8 +1168,17 @@ private fun ActionBar(
                     color = Dim, fontSize = 12.sp,
                 )
                 if (card != null && opt != null) {
-                    val label = if (opt.asName.isNotEmpty()) "打出【${card.name}】当【${opt.asName}】" else "打出【${card.name}】"
+                    val label = when {
+                        req.need == "雌雄双股剑" -> "弃置【${card.name}】"
+                        req.need == "杀" && req.trickCard == "青龙偃月刀" ->
+                            if (opt.asName.isNotEmpty()) "使用【${card.name}】当【${opt.asName}】" else "使用【${card.name}】"
+                        opt.asName.isNotEmpty() -> "打出【${card.name}】当【${opt.asName}】"
+                        else -> "打出【${card.name}】"
+                    }
                     Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.RespondCard(card.uid, opt.asName)) }
+                }
+                if (req.actions.any { it.kind == RespondKind.SKILL }) {
+                    Btn("发动【${req.need}】", BtnStyle.OK, tag = "btn-skill-confirm") { submit(Action.RespondCard(-1)) }
                 }
                 if (req.actions.any { it.kind == RespondKind.BAGUA }) {
                     Btn("发动【八卦阵】判定", BtnStyle.GHOST, tag = "btn-bagua") { submit(Action.Bagua) }
@@ -1118,7 +1187,8 @@ private fun ActionBar(
             }
 
             is DiscardRequest -> {
-                Text("手牌上限 ${me.hp} · 请弃 ${req.count} 张（已选 $multiCount）", color = Dim, fontSize = 12.sp)
+                val t = if (req.prompt.isNotEmpty()) "${req.prompt}（已选 $multiCount）" else "手牌上限 ${me.hp} · 请弃 ${req.count} 张（已选 $multiCount）"
+                Text(t, color = Dim, fontSize = 12.sp)
             }
 
             is PickRequest -> {

@@ -220,7 +220,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        private const val KEY_SAVE = "save_v6"
+        private const val KEY_SAVE = "save_v7"
         private const val KEY_DIFF = "difficulty"
         private const val KEY_SOUND = "sound_on"
         private const val KEY_MUSIC = "music_on"

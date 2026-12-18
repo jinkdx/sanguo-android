@@ -23,6 +23,9 @@ data class PlayerView(
     val revealed: Boolean,
     val general: General = General.ZHANGFEI,
     val chained: Boolean = false,
+    val drunk: Boolean = false,
+    val jiuUsed: Boolean = false,
+    val shaCount: Int = 0,
 )
 
 data class FxEvent(val a: Int, val b: Int, val kind: String)
@@ -67,14 +70,17 @@ class Player(
     var chained: Boolean = false
     var luoyi: Boolean = false
     var revealed: Boolean = role == Role.LORD
+    var drunk: Boolean = false
+    var jiuUsed: Boolean = false
+    var skipDraw: Boolean = false
 
     fun view() = PlayerView(
         id, seat, name, role, alive, hp, maxHp,
-        hand.toList(), equips.toMap(), judgeZone.toList(), revealed, general, chained
+        hand.toList(), equips.toMap(), judgeZone.toList(), revealed, general, chained, drunk, jiuUsed, shaCount
     )
 }
 
-private const val DECK_SIZE = 104
+private const val DECK_SIZE = 154
 
 /** 时机触发时携带的上下文（伤害量 / 来源 / 造成伤害或使用的牌） */
 private data class TriggerCtx(
@@ -263,7 +269,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
         val s = ctx.source ?: return
         if (!s.alive || s === p || cardCount(s) == 0) return
         val picked = pickCardFrom(p, s, "获得") ?: return
-        if (picked.slot == null) s.hand.removeAll { it.uid == picked.card.uid } else s.equips[picked.slot] = null
+        if (picked.slot == null) s.hand.removeAll { it.uid == picked.card.uid } else unequip(s, picked.slot)
         p.hand += picked.card
         log("${p.name}【反馈】获得 ${s.name} 的${if (picked.slot == null) "一张手牌（${picked.card.name}）" else "【${picked.card.name}】"}")
         sync()
@@ -337,24 +343,32 @@ class Game(val seed: Int, private val agents: List<Agent>) {
         currentSeat = p.seat
         p.shaCount = 0
         p.skipPlay = false
+        p.skipDraw = false
         p.kurouUsed = false
         p.luoyi = false
+        p.drunk = false
+        p.jiuUsed = false
         log("── ${p.name} 的回合 ──")
         sync()
 
         judgePhase(p)
         if (!p.alive || winner != null) return
 
-        if (p.general == General.XUCHU) {
-            p.luoyi = true
-            draw(p, 1)
-            log("${p.name}【裸衣】少摸一张牌，本回合【杀】和【决斗】伤害 +1")
+        if (p.skipDraw) {
+            log("${p.name} 跳过摸牌阶段")
         } else {
-            draw(p, 2)
-            log("${p.name} 摸两张牌")
+            if (p.general == General.XUCHU) {
+                p.luoyi = true
+                draw(p, 1)
+                log("${p.name}【裸衣】少摸一张牌，本回合【杀】和【决斗】伤害 +1")
+            } else {
+                draw(p, 2)
+                log("${p.name} 摸两张牌")
+            }
+            sync()
+            fire(Timing.DRAW_PHASE, p, TriggerCtx(amount = 2))
         }
         sync()
-        fire(Timing.DRAW_PHASE, p, TriggerCtx(amount = 2))
         if (winner != null) return
 
         if (!p.skipPlay) playPhase(p)
@@ -413,6 +427,15 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                         log("非红桃，跳过出牌阶段")
                     }
                 }
+                "兵粮寸断" -> {
+                    toDiscard(card)
+                    if (judge.suit == Suit.CLUB) {
+                        log("梅花，【兵粮寸断】失效")
+                    } else {
+                        p.skipDraw = true
+                        log("非梅花，跳过摸牌阶段")
+                    }
+                }
                 "闪电" -> {
                     if (judge.suit == Suit.SPADE && judge.rank in 2..9) {
                         toDiscard(card)
@@ -438,21 +461,37 @@ class Game(val seed: Int, private val agents: List<Agent>) {
     // ---------- 出牌阶段 ----------
     /** 转化类技能：这张牌能否当【杀】使用 */
     private fun canConvertToSha(p: Player, c: Card): Boolean =
-        (p.general == General.GUANYU && c.suit.red && c.name != "杀") ||
+        (p.general == General.GUANYU && c.suit.red && !isShaName(c.name)) ||
             (p.general == General.ZHAOYUN && c.name == "闪")
+
+    /** 武器名 */
+    private fun weaponOf(p: Player): String? = p.equips[Slot.WEAPON]?.name
 
     private fun legalPlayActions(p: Player): List<PlayOption> {
         val acts = mutableListOf<PlayOption>()
+        val others = players.filter { it.alive && it !== p }
         for (c in p.hand) {
             val meta = META[c.name] ?: continue
 
-            // 普通用法（闪/桃/无懈可击 在出牌阶段不能直接使用）
             when {
                 c.name == "闪" || c.name == "桃" || c.name == "无懈可击" -> {}
-                c.name == "杀" -> {
+                c.name == "酒" -> if (!p.jiuUsed) acts += PlayOption(c.uid, emptyList())
+                isShaName(c.name) -> {
                     if (p.shaCount < shaLimit(p)) {
-                        for (t in players) {
-                            if (t.alive && t !== p && inRange(p, t)) acts += PlayOption(c.uid, listOf(t.id))
+                        val inR = others.filter { inRange(p, it) }
+                        for (t in inR) acts += PlayOption(c.uid, listOf(t.id))
+                        // 方天画戟：此【杀】是最后一张手牌时，可额外选择至多两个目标
+                        if (weaponOf(p) == "方天画戟" && p.hand.size == 1 && inR.size >= 2) {
+                            for (a in inR.indices) for (b in a + 1 until inR.size) {
+                                acts += PlayOption(c.uid, listOf(inR[a].id, inR[b].id))
+                                for (e in b + 1 until inR.size) {
+                                    acts += PlayOption(c.uid, listOf(inR[a].id, inR[b].id, inR[e].id))
+                                }
+                            }
+                        }
+                        // 朱雀羽扇：普通【杀】当【火杀】使用
+                        if (c.name == "杀" && weaponOf(p) == "朱雀羽扇") {
+                            for (t in inR) acts += PlayOption(c.uid, listOf(t.id), "火杀")
                         }
                     }
                 }
@@ -460,41 +499,48 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 c.name == "无中生有" || c.name == "桃园结义" || c.name == "万箭齐发" || c.name == "南蛮入侵" || c.name == "五谷丰登" ->
                     acts += PlayOption(c.uid, emptyList())
                 c.name == "借刀杀人" -> {
-                    for (t in players) {
-                        if (!t.alive || t === p || t.equips[Slot.WEAPON] == null) continue
+                    for (t in others) {
+                        if (t.equips[Slot.WEAPON] == null) continue
                         for (v in players) {
                             if (v.alive && v !== p && v !== t && inRange(t, v)) acts += PlayOption(c.uid, listOf(t.id, v.id))
                         }
                     }
                 }
                 c.name == "火攻" -> {
-                    for (t in players) if (t.alive && t !== p && t.hand.isNotEmpty()) acts += PlayOption(c.uid, listOf(t.id))
+                    for (t in others) if (t.hand.isNotEmpty()) acts += PlayOption(c.uid, listOf(t.id))
                 }
                 c.name == "铁索连环" -> {
-                    for (t in players) if (t.alive) acts += PlayOption(c.uid, listOf(t.id))
+                    val alives = players.filter { it.alive }
+                    for (t in alives) acts += PlayOption(c.uid, listOf(t.id))
+                    for (a in alives.indices) for (b in a + 1 until alives.size) {
+                        acts += PlayOption(c.uid, listOf(alives[a].id, alives[b].id))
+                    }
                     acts += PlayOption(c.uid, emptyList(), recast = true)
                 }
+                c.name == "兵粮寸断" -> {
+                    for (t in others) if (distance(p, t) <= 1 && t.judgeZone.none { it.name == "兵粮寸断" }) acts += PlayOption(c.uid, listOf(t.id))
+                }
                 c.name == "过河拆桥" -> {
-                    for (t in players) if (t.alive && t !== p && cardCount(t) > 0) acts += PlayOption(c.uid, listOf(t.id))
+                    for (t in others) if (cardCount(t) > 0) acts += PlayOption(c.uid, listOf(t.id))
                 }
                 c.name == "顺手牵羊" -> {
-                    for (t in players) if (t.alive && t !== p && cardCount(t) > 0 && distance(p, t) <= 1) acts += PlayOption(c.uid, listOf(t.id))
+                    for (t in others) if (cardCount(t) > 0 && distance(p, t) <= 1) acts += PlayOption(c.uid, listOf(t.id))
                 }
                 c.name == "决斗" -> {
-                    for (t in players) if (t.alive && t !== p) acts += PlayOption(c.uid, listOf(t.id))
+                    for (t in others) acts += PlayOption(c.uid, listOf(t.id))
                 }
                 c.name == "闪电" -> {
                     if (p.judgeZone.none { it.name == "闪电" }) acts += PlayOption(c.uid, listOf(p.id))
                 }
                 c.name == "乐不思蜀" -> {
-                    for (t in players) if (t.alive && t !== p && t.judgeZone.none { it.name == "乐不思蜀" }) acts += PlayOption(c.uid, listOf(t.id))
+                    for (t in others) if (t.judgeZone.none { it.name == "乐不思蜀" }) acts += PlayOption(c.uid, listOf(t.id))
                 }
             }
 
             // 转化类技能：武圣（红牌当杀）/ 龙胆（闪当杀）
             if (canConvertToSha(p, c) && p.shaCount < shaLimit(p)) {
-                for (t in players) {
-                    if (t.alive && t !== p && inRange(p, t)) acts += PlayOption(c.uid, listOf(t.id), "杀")
+                for (t in others) {
+                    if (inRange(p, t)) acts += PlayOption(c.uid, listOf(t.id), "杀")
                 }
             }
         }
@@ -518,7 +564,11 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 is Action.PlayCard -> {
                     val card = p.hand.firstOrNull { it.uid == ans.cardId } ?: continue
                     val targets = ans.targets.mapNotNull { id -> players.getOrNull(id) }
-                    val asName = if (ans.asName == "杀" && canConvertToSha(p, card) && p.shaCount < shaLimit(p)) "杀" else ""
+                    val asName = when (ans.asName) {
+                        "杀" -> if (canConvertToSha(p, card) && p.shaCount < shaLimit(p)) "杀" else ""
+                        "火杀" -> if (card.name == "杀" && weaponOf(p) == "朱雀羽扇" && p.shaCount < shaLimit(p)) "火杀" else ""
+                        else -> ""
+                    }
                     if (ans.asName.isNotEmpty() && asName.isEmpty()) continue // 非法转化，忽略
                     if (card.name == "借刀杀人" && targets.size != 2) continue
                     playCard(p, card, targets, asName)
@@ -558,20 +608,102 @@ class Game(val seed: Int, private val agents: List<Agent>) {
         }
     }
 
-    /** 对目标使用一张【杀】：含吕布【无双】需两张【闪】、许褚【裸衣】伤害 +1；借刀杀人时 countLimit = false */
-    private suspend fun useSha(p: Player, tgt: Player, card: Card, asName: String = "", countLimit: Boolean = true) {
-        if (!tgt.alive) return
+    private fun shaNature(name: String): String = when (name) {
+        "火杀" -> "fire"; "雷杀" -> "thunder"; else -> "normal"
+    }
+
+    /** 可当【杀】打出或使用的牌（真杀 + 龙胆 + 武圣），用于青龙偃月刀、借刀杀人等 */
+    private fun shaRespondOptions(p: Player): List<RespondOption> {
+        val out = mutableListOf<RespondOption>()
+        p.hand.filter { isShaName(it.name) }.forEach { out += RespondOption(RespondKind.CARD, it.uid) }
+        for (c in p.hand) {
+            val asName = when {
+                p.general == General.ZHAOYUN && c.name == "闪" -> "杀"
+                p.general == General.GUANYU && c.suit.red && !isShaName(c.name) -> "杀"
+                else -> ""
+            }
+            if (asName.isNotEmpty()) out += RespondOption(RespondKind.CARD, c.uid, asName)
+        }
+        return out
+    }
+
+    /** 对一名或多名目标使用一张【杀】（方天画戟可多目标；借刀杀人时 countLimit = false） */
+    private suspend fun useSha(p: Player, targets: List<Player>, card: Card, asName: String = "", countLimit: Boolean = true) {
+        val aliveTargets = targets.filter { it.alive }
+        if (aliveTargets.isEmpty()) return
         removeFromHand(p, card)
         toDiscard(card)
         if (countLimit) p.shaCount++
+        val effName = if (isShaName(asName)) asName else if (isShaName(card.name)) card.name else "杀"
+        val wine = p.drunk
+        if (wine) p.drunk = false
+        val converted = asName.isNotEmpty() && asName != card.name
+        val names = aliveTargets.joinToString("、") { it.name }
         log(
-            if (asName == "杀") "${p.name} 发动【${p.general.skill}】，将【${card.name}】当【杀】对 ${tgt.name} 使用"
-            else "${p.name} 对 ${tgt.name} 使用【杀】"
+            when {
+                effName == "火杀" && card.name == "杀" ->
+                    "${p.name} 发动【朱雀羽扇】，将【杀】当【火杀】对 $names 使用"
+                converted ->
+                    "${p.name} 发动【${p.general.skill}】，将【${card.name}】当【$effName】对 $names 使用"
+                aliveTargets.size > 1 ->
+                    "${p.name} 发动【方天画戟】，对 $names 使用【$effName】"
+                else -> "${p.name} 对 $names 使用【$effName】"
+            }
         )
-        recordEvent(p, tgt, "harm")
-        emit("attack", "${p.name} → ${tgt.name}【杀】", tgt.id)
+        if (wine) log("${p.name} 的【酒】生效，此【杀】伤害 +1")
+        emit("attack", "${p.name} → $names【$effName】", aliveTargets[0].id)
         sync()
-        val ignoreArmor = p.equips[Slot.WEAPON]?.name == "青釭剑"
+        for (t in aliveTargets) {
+            if (!t.alive || winner != null) continue
+            resolveShaOn(p, t, card, effName, wine)
+        }
+    }
+
+    /** 一名目标结算一次【杀】：防具 → 雌雄双股剑 → 闪避（八卦/无双）→ 武器追加效果 → 伤害 */
+    private suspend fun resolveShaOn(p: Player, tgt: Player, card: Card, effName: String, wine: Boolean) {
+        if (!tgt.alive) return
+        recordEvent(p, tgt, "harm")
+        val ignoreArmor = weaponOf(p) == "青釭剑"
+        val armorName = if (ignoreArmor) null else tgt.equips[Slot.ARMOR]?.name
+
+        // 仁王盾：黑色【杀】无效
+        if (armorName == "仁王盾" && !card.suit.red) {
+            log("${tgt.name} 的【仁王盾】生效：黑色【杀】无效")
+            emit("judge", "${tgt.name} 【仁王盾】生效", tgt.id)
+            sync()
+            return
+        }
+        // 藤甲：普通【杀】无效
+        if (armorName == "藤甲" && effName == "杀") {
+            log("${tgt.name} 的【藤甲】生效：普通【杀】无效")
+            emit("judge", "${tgt.name} 【藤甲】生效", tgt.id)
+            sync()
+            return
+        }
+        // 雌雄双股剑：异性目标弃一张手牌，否则攻击者摸一张
+        if (weaponOf(p) == "雌雄双股剑" && p.general.gender != tgt.general.gender && tgt.hand.isNotEmpty()) {
+            log("${p.name} 的【雌雄双股剑】生效：${tgt.name} 需弃置一张手牌，否则 ${p.name} 摸一张牌")
+            sync()
+            val opts = tgt.hand.map { RespondOption(RespondKind.CARD, it.uid) } + RespondOption(RespondKind.PASS)
+            val ans = ask(
+                tgt,
+                RespondRequest(
+                    "雌雄双股剑", "【雌雄双股剑】：弃置一张手牌，否则 ${p.name} 摸一张牌",
+                    actions = opts, trickUser = p.id, trickTarget = tgt.id, trickCard = "雌雄双股剑",
+                )
+            )
+            val c = if (ans is Action.RespondCard) tgt.hand.firstOrNull { it.uid == ans.cardId } else null
+            if (c != null) {
+                removeFromHand(tgt, c)
+                toDiscard(c)
+                log("${tgt.name} 弃置【${c.name}】")
+            } else {
+                draw(p, 1)
+                log("${tgt.name} 未弃牌，${p.name} 摸一张牌")
+            }
+            sync()
+        }
+
         var dodged = requireCard(tgt, "闪", "【杀】来自 ${p.name}", ignoreArmor)
         if (p.general == General.LUBU && tgt.alive) {
             log("${p.name} 的【无双】生效：${tgt.name} 需连续打出两张【闪】")
@@ -580,33 +712,160 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 if (!dodged) log("${tgt.name} 未能打出第二张【闪】")
             }
         }
-        if (dodged) log("${tgt.name} 闪避成功")
-        else {
-            val bonus = p.general == General.XUCHU && p.luoyi
-            damage(p, tgt, if (bonus) 2 else 1, reason = if (bonus) "【裸衣】伤害 +1" else "", card = card)
+        if (dodged) {
+            log("${tgt.name} 闪避成功")
+            // 青龙偃月刀：被闪抵消后，可立即再使用一张【杀】
+            if (tgt.alive && p.alive && weaponOf(p) == "青龙偃月刀") {
+                val opts = shaRespondOptions(p)
+                if (opts.isNotEmpty()) {
+                    val ans = ask(
+                        p,
+                        RespondRequest(
+                            "杀", "【青龙偃月刀】：是否再对 ${tgt.name} 使用一张【杀】",
+                            actions = opts + RespondOption(RespondKind.PASS),
+                            trickUser = p.id, trickTarget = tgt.id, trickCard = "青龙偃月刀",
+                        )
+                    )
+                    val c = if (ans is Action.RespondCard) p.hand.firstOrNull { it.uid == ans.cardId } else null
+                    val o = if (ans is Action.RespondCard) opts.firstOrNull { it.cardId == ans.cardId } else null
+                    if (c != null && o != null) {
+                        log("${p.name} 发动【青龙偃月刀】")
+                        useSha(p, listOf(tgt), c, o.asName, countLimit = false)
+                        return
+                    }
+                }
+            }
+            // 贯石斧：弃两张手牌，令【杀】依然造成伤害
+            if (tgt.alive && p.alive && weaponOf(p) == "贯石斧" && p.hand.size >= 2) {
+                val ans = ask(
+                    p,
+                    RespondRequest(
+                        "贯石斧", "【贯石斧】：弃置两张手牌，令【杀】依然造成伤害",
+                        actions = listOf(RespondOption(RespondKind.SKILL, -1), RespondOption(RespondKind.PASS)),
+                        trickUser = p.id, trickTarget = tgt.id, trickCard = "贯石斧",
+                    )
+                )
+                if (ans is Action.RespondCard) {
+                    val d = ask(p, DiscardRequest(2, p.hand.map { it.uid }, prompt = "【贯石斧】：请弃 2 张手牌"))
+                    val ids = ((d as? Action.Discard)?.cardIds ?: emptyList()).take(2).distinct()
+                    var discarded = 0
+                    for (id in ids) {
+                        val c = p.hand.firstOrNull { it.uid == id } ?: continue
+                        removeFromHand(p, c)
+                        toDiscard(c)
+                        discarded++
+                    }
+                    if (discarded == 2) {
+                        log("${p.name} 发动【贯石斧】，弃置两张手牌，此【杀】依然造成伤害")
+                        emit("card", "${p.name} 【贯石斧】", tgt.id)
+                        sync()
+                        hitSha(p, tgt, card, effName, wine, ignoreArmor)
+                        return
+                    }
+                    if (discarded > 0) { log("${p.name} 弃置 $discarded 张手牌"); sync() }
+                }
+            }
+            sync()
+            return
         }
+        hitSha(p, tgt, card, effName, wine, ignoreArmor)
+    }
+
+    /** 【杀】命中后的结算：寒冰剑 / 麒麟弓 / 酒·裸衣·古锭刀加伤 */
+    private suspend fun hitSha(p: Player, tgt: Player, card: Card, effName: String, wine: Boolean, ignoreArmor: Boolean) {
+        if (!tgt.alive) return
+        val weapon = weaponOf(p)
+        // 寒冰剑：防止此伤害，改为弃置目标两张牌
+        if (weapon == "寒冰剑" && cardCount(tgt) >= 1) {
+            val ans = ask(
+                p,
+                RespondRequest(
+                    "寒冰剑", "【寒冰剑】：防止此伤害，改为弃置 ${tgt.name} 的两张牌？",
+                    actions = listOf(RespondOption(RespondKind.SKILL, -1), RespondOption(RespondKind.PASS)),
+                    trickUser = p.id, trickTarget = tgt.id, trickCard = "寒冰剑",
+                )
+            )
+            if (ans is Action.RespondCard) {
+                log("${p.name} 发动【寒冰剑】，防止伤害并弃置 ${tgt.name} 两张牌")
+                emit("card", "${p.name} 【寒冰剑】", tgt.id)
+                sync()
+                repeat(2) {
+                    if (!tgt.alive || cardCount(tgt) == 0) return@repeat
+                    val picked = pickCardFrom(p, tgt, "弃") ?: return@repeat
+                    if (picked.slot == null) tgt.hand.removeAll { it.uid == picked.card.uid }
+                    else unequip(tgt, picked.slot)
+                    toDiscard(picked.card)
+                    log("弃置${tgt.name}的${if (picked.slot == null) "一张手牌（${picked.card.name}）" else "【${picked.card.name}】"}")
+                }
+                sync()
+                return
+            }
+        }
+        // 麒麟弓：造成伤害时可弃置目标坐骑
+        if (weapon == "麒麟弓") {
+            val hs = listOf(Slot.PLUS_HORSE, Slot.MINUS_HORSE).filter { tgt.equips[it] != null }
+            if (hs.isNotEmpty()) {
+                val ans = ask(
+                    p,
+                    RespondRequest(
+                        "麒麟弓", "【麒麟弓】：弃置 ${tgt.name} 的坐骑？",
+                        actions = listOf(RespondOption(RespondKind.SKILL, -1), RespondOption(RespondKind.PASS)),
+                        trickUser = p.id, trickTarget = tgt.id, trickCard = "麒麟弓",
+                    )
+                )
+                if (ans is Action.RespondCard) {
+                    val c = unequip(tgt, hs.first())
+                    toDiscard(c)
+                    log("${p.name} 发动【麒麟弓】，弃置 ${tgt.name} 的【${c?.name}】")
+                    emit("card", "${p.name} 【麒麟弓】", tgt.id)
+                    sync()
+                }
+            }
+        }
+        var amount = 1
+        val reasons = mutableListOf<String>()
+        if (wine) { amount += 1; reasons += "【酒】伤害 +1" }
+        if (p.general == General.XUCHU && p.luoyi) { amount += 1; reasons += "【裸衣】伤害 +1" }
+        if (weapon == "古锭刀" && tgt.hand.isEmpty()) { amount += 1; reasons += "【古锭刀】伤害 +1" }
+        damage(p, tgt, amount, shaNature(effName), reasons.joinToString("，"), card, ignoreArmor = ignoreArmor)
     }
 
     private suspend fun playCard(p: Player, card: Card, targets: List<Player>, asName: String = "") {
         val target = targets.firstOrNull()
-        val name = if (asName == "杀") "杀" else card.name
+        val name = when {
+            isShaName(asName) -> asName
+            else -> card.name
+        }
         val meta = META[name] ?: return
+
+        if (name == "酒") {
+            removeFromHand(p, card)
+            toDiscard(card)
+            p.drunk = true
+            p.jiuUsed = true
+            log("${p.name} 使用【酒】，本回合下一张【杀】伤害 +1")
+            emit("card", "${p.name} 使用【酒】", p.id)
+            sync()
+            return
+        }
 
         if (meta.kind == CardKind.EQUIP) {
             removeFromHand(p, card)
             val slot = meta.slot!!
             val old = p.equips[slot]
             p.equips[slot] = card
-            if (old != null) toDiscard(old)
+            if (old != null) {
+                toDiscard(old)
+                onLoseEquip(p, old)
+            }
             log("${p.name} 装备【${card.name}】${if (old != null) "（替换【${old.name}】）" else ""}")
             emit("card", "${p.name} 装备【${card.name}】", p.id)
             sync()
             return
         }
 
-        if (name == "杀") {
-            val tgt = target ?: return
-            useSha(p, tgt, card, asName, countLimit = true)
+        if (isShaName(name)) {
+            useSha(p, targets.filter { it.alive }, card, asName, countLimit = true)
             return
         }
 
@@ -649,7 +908,9 @@ class Game(val seed: Int, private val agents: List<Agent>) {
         emit("card", if (tgtName != null) "${p.name} → $tgtName【${card.name}】" else "${p.name} 使用【${card.name}】", negTarget?.id ?: -1)
         sync()
         if (meta.kind == CardKind.TRICK) fire(Timing.ON_TRICK_USED, p, TriggerCtx(card = card))
-        if (askNegate(p, card, negTarget)) {
+        // 【五谷丰登】【铁索连环】在结算到每名目标时分别询问无懈可击，这里不做整体抵消
+        val perTargetNegate = card.name == "五谷丰登" || card.name == "铁索连环"
+        if (!perTargetNegate && askNegate(p, card, negTarget)) {
             log("【${card.name}】被【无懈可击】抵消")
             sync()
             return
@@ -725,6 +986,11 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 log("${p.name} 使用【万箭齐发】")
                 for (q in othersFrom(p)) {
                     if (!q.alive) continue
+                    if (q.equips[Slot.ARMOR]?.name == "藤甲") {
+                        log("${q.name} 的【藤甲】生效，不受【万箭齐发】影响")
+                        sync()
+                        continue
+                    }
                     recordEvent(p, q, "harm")
                     val ok = requireCard(q, "闪", "【万箭齐发】")
                     if (!ok) damage(p, q, 1, card = card)
@@ -736,6 +1002,11 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 log("${p.name} 使用【南蛮入侵】")
                 for (q in othersFrom(p)) {
                     if (!q.alive) continue
+                    if (q.equips[Slot.ARMOR]?.name == "藤甲") {
+                        log("${q.name} 的【藤甲】生效，不受【南蛮入侵】影响")
+                        sync()
+                        continue
+                    }
                     recordEvent(p, q, "harm")
                     val ok = requireCard(q, "杀", "【南蛮入侵】")
                     if (!ok) damage(p, q, 1, card = card)
@@ -751,7 +1022,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 sync()
                 val picked = pickCardFrom(p, tgt, if (steal) "拿" else "弃") ?: return
                 if (picked.slot == null) tgt.hand.removeAll { it.uid == picked.card.uid }
-                else tgt.equips[picked.slot] = null
+                else unequip(tgt, picked.slot)
                 if (steal) {
                     p.hand += picked.card
                     log("${p.name} 获得${if (picked.slot == null) "一张手牌" else "【${picked.card.name}】"}")
@@ -769,16 +1040,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 val weapon = holder.equips[Slot.WEAPON] ?: return
                 log("${p.name} 对 ${holder.name} 使用【借刀杀人】，令其对 ${victim.name} 使用【杀】")
                 sync()
-                val actions = mutableListOf<RespondOption>()
-                holder.hand.filter { it.name == "杀" }.forEach { actions += RespondOption(RespondKind.CARD, it.uid) }
-                for (c in holder.hand) {
-                    val asName = when {
-                        holder.general == General.ZHAOYUN && c.name == "闪" -> "杀"
-                        holder.general == General.GUANYU && c.suit.red && c.name != "杀" -> "杀"
-                        else -> ""
-                    }
-                    if (asName.isNotEmpty()) actions += RespondOption(RespondKind.CARD, c.uid, asName)
-                }
+                val actions = shaRespondOptions(holder).toMutableList()
                 if (actions.isNotEmpty()) {
                     actions += RespondOption(RespondKind.PASS)
                     val ans = ask(
@@ -792,7 +1054,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                         val opt = actions.firstOrNull { it.kind == RespondKind.CARD && it.cardId == ans.cardId }
                         val c = holder.hand.firstOrNull { it.uid == ans.cardId }
                         if (opt != null && c != null && holder.equips[Slot.WEAPON]?.uid == weapon.uid) {
-                            useSha(holder, victim, c, opt.asName, countLimit = false)
+                            useSha(holder, listOf(victim), c, opt.asName, countLimit = false)
                             return
                         }
                     }
@@ -815,6 +1077,11 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 sync()
                 for (q in listOf(p) + othersFrom(p)) {
                     if (!q.alive || pool.isEmpty()) continue
+                    if (askNegate(p, card, q)) {
+                        log("【五谷丰登】对 ${q.name} 被【无懈可击】抵消")
+                        sync()
+                        continue
+                    }
                     val opts = pool.map { PickOption("uid:${it.uid}", cardLabel(it), cardName = it.name) }
                     val ans = ask(q, PickRequest("【五谷丰登】：${q.name} 选择一张牌", q.id, opts))
                     val chosen = ((ans as? Action.Pick)?.optionId?.let { oid -> pool.firstOrNull { "uid:${it.uid}" == oid } }) ?: pool[0]
@@ -823,14 +1090,23 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                     log("${q.name} 获得【${chosen.name}】")
                     sync()
                 }
+                pool.forEach { toDiscard(it) }
             }
 
             "铁索连环" -> {
-                val tgt = target ?: return
-                if (!tgt.alive) return
-                tgt.chained = !tgt.chained
-                log("${p.name} 对 ${tgt.name} 使用【铁索连环】，${if (tgt.chained) "横置（连环）" else "重置（解除连环）"}")
-                sync()
+                if (targets.isEmpty()) return
+                for (tgt in targets.distinctBy { it.id }) {
+                    if (!tgt.alive) continue
+                    if (askNegate(p, card, tgt)) {
+                        log("【铁索连环】对 ${tgt.name} 被【无懈可击】抵消")
+                        sync()
+                        continue
+                    }
+                    tgt.chained = !tgt.chained
+                    log("${p.name} 对 ${tgt.name} 使用【铁索连环】，${if (tgt.chained) "横置（连环）" else "重置（解除连环）"}")
+                    emit("card", "${p.name} → ${tgt.name}【铁索连环】", tgt.id)
+                    sync()
+                }
             }
 
             "火攻" -> {
@@ -865,6 +1141,14 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 sync()
             }
 
+            "兵粮寸断" -> {
+                val tgt = target ?: return
+                discard.removeAll { it.uid == card.uid }
+                tgt.judgeZone += card
+                log("${p.name} 对 ${tgt.name} 使用【兵粮寸断】")
+                sync()
+            }
+
             "乐不思蜀" -> {
                 val tgt = target ?: return
                 discard.removeAll { it.uid == card.uid }
@@ -880,6 +1164,21 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 sync()
             }
         }
+    }
+
+    /** 失去装备区里的牌：若为【白银狮子】，回复 1 点体力 */
+    private suspend fun onLoseEquip(p: Player, c: Card?) {
+        if (c?.name == "白银狮子" && p.alive) {
+            log("${p.name} 失去【白银狮子】，回复 1 点体力")
+            heal(p, 1)
+        }
+    }
+
+    private suspend fun unequip(p: Player, slot: Slot): Card? {
+        val c = p.equips[slot] ?: return null
+        p.equips[slot] = null
+        onLoseEquip(p, c)
+        return c
     }
 
     private data class Picked(val slot: Slot?, val card: Card)
@@ -904,13 +1203,14 @@ class Game(val seed: Int, private val agents: List<Agent>) {
     private suspend fun requireCard(p: Player, need: String, reason: String, ignoreArmor: Boolean = false): Boolean {
         while (true) {
             val actions = mutableListOf<RespondOption>()
-            // 本名牌在前，转化牌在后（AI 优先用真牌）
-            p.hand.filter { it.name == need }.forEach { actions += RespondOption(RespondKind.CARD, it.uid) }
+            // 本名牌在前，转化牌在后（AI 优先用真牌）【杀】含普通杀 / 火杀 / 雷杀
+            if (need == "杀") p.hand.filter { isShaName(it.name) }.forEach { actions += RespondOption(RespondKind.CARD, it.uid) }
+            else p.hand.filter { it.name == need }.forEach { actions += RespondOption(RespondKind.CARD, it.uid) }
             for (c in p.hand) {
                 val asName = when {
-                    need == "闪" && p.general == General.ZHAOYUN && c.name == "杀" -> "闪"
+                    need == "闪" && p.general == General.ZHAOYUN && isShaName(c.name) -> "闪"
                     need == "杀" && p.general == General.ZHAOYUN && c.name == "闪" -> "杀"
-                    need == "杀" && p.general == General.GUANYU && c.suit.red && c.name != "杀" -> "杀"
+                    need == "杀" && p.general == General.GUANYU && c.suit.red && !isShaName(c.name) -> "杀"
                     else -> ""
                 }
                 if (asName.isNotEmpty()) actions += RespondOption(RespondKind.CARD, c.uid, asName)
@@ -955,17 +1255,29 @@ class Game(val seed: Int, private val agents: List<Agent>) {
     // ---------- 伤害 / 回复 / 死亡 ----------
     private suspend fun damage(
         src: Player?, tgt: Player, amount: Int, nature: String = "normal", reason: String = "", card: Card? = null,
-        propagate: Boolean = true,
+        propagate: Boolean = true, ignoreArmor: Boolean = false,
     ) {
         if (!tgt.alive) return
         val wasChained = tgt.chained
-        tgt.hp -= amount
+        var amt = amount
+        if (!ignoreArmor) {
+            val armor = tgt.equips[Slot.ARMOR]?.name
+            if (armor == "藤甲" && nature == "fire") {
+                amt += 1
+                log("${tgt.name} 的【藤甲】生效：火焰伤害 +1")
+            }
+            if (armor == "白银狮子" && amt > 1) {
+                log("${tgt.name} 的【白银狮子】生效：只受 1 点伤害")
+                amt = 1
+            }
+        }
+        tgt.hp -= amt
         val natureText = when (nature) {
             "thunder" -> "雷电"; "fire" -> "火焰"; else -> ""
         }
-        log("${tgt.name} 受到 $amount 点${natureText}伤害（${tgt.hp}/${tgt.maxHp}）${if (reason.isNotEmpty()) "，$reason" else ""}")
+        log("${tgt.name} 受到 $amt 点${natureText}伤害（${tgt.hp}/${tgt.maxHp}）${if (reason.isNotEmpty()) "，$reason" else ""}")
         recordEvent(src, tgt, "harm")
-        emit("damage", "-$amount", tgt.id)
+        emit("damage", "-$amt", tgt.id)
         sync()
         var died = false
         if (tgt.hp <= 0) {
@@ -984,7 +1296,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 sync()
                 for (q in chained) {
                     if (!q.alive) continue
-                    damage(src, q, amount, nature, reason = "【铁索连环】传导", card = card, propagate = false)
+                    damage(src, q, amt, nature, reason = "【铁索连环】传导", card = card, propagate = false)
                     if (winner != null) break
                 }
             }
@@ -1009,6 +1321,8 @@ class Game(val seed: Int, private val agents: List<Agent>) {
             while (p.hp <= 0) {
                 val opts = mutableListOf<RespondOption>()
                 q.hand.filter { it.name == "桃" }.forEach { opts += RespondOption(RespondKind.CARD, it.uid) }
+                // 酒：濒死时只能当【桃】自救
+                if (q === p) q.hand.filter { it.name == "酒" }.forEach { opts += RespondOption(RespondKind.CARD, it.uid, "酒") }
                 // 华佗【急救】：回合外可将一张红色手牌当【桃】使用
                 if (q.general == General.HUATUO && q.id != players[currentSeat].id) {
                     q.hand.filter { it.suit.red && it.name != "桃" }.forEach { opts += RespondOption(RespondKind.CARD, it.uid, "桃") }
@@ -1021,6 +1335,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 removeFromHand(q, card)
                 toDiscard(card)
                 if (opt.asName == "桃") log("${q.name} 发动【急救】，将【${card.name}】当【桃】救 ${p.name}")
+                else if (opt.asName == "酒") log("${q.name} 使用【酒】自救")
                 else log("${q.name} 使用【桃】救 ${p.name}")
                 if (q !== p) recordEvent(q, p, "help")
                 heal(p, 1)

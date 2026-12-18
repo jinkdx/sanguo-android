@@ -66,6 +66,27 @@ class EngineSimTest {
                 "鬼才=${hits("【鬼才】")} 借刀=${hits("【借刀杀人】")} 五谷=${hits("【五谷丰登】")} 铁索=${hits("【铁索连环】")} " +
                 "重铸=${hits("重铸【铁索连环】")} 火攻=${hits("【火攻】")} 传导=${hits("【铁索连环】传导")}"
         )
+        println(
+            "v0.8 hits: 酒=${hits("的【酒】生效")} 火杀=${hits("使用【火杀】")} 雷杀=${hits("使用【雷杀】")} 兵粮=${hits("跳过摸牌阶段")} " +
+                "藤甲=${hits("的【藤甲】生效")} 白银狮子=${hits("失去【白银狮子】")} 贯石斧=${hits("发动【贯石斧】")} 青龙=${hits("发动【青龙偃月刀】")} " +
+                "麒麟弓=${hits("发动【麒麟弓】")} 雌雄=${hits("的【雌雄双股剑】生效")} 朱雀=${hits("发动【朱雀羽扇】")} 寒冰=${hits("发动【寒冰剑】")} " +
+                "古锭刀=${hits("的【古锭刀】")} 铁索目标=${hits("【铁索连环】对")} 五谷目标=${hits("五谷丰登】对")} 酒自救=${hits("使用【酒】自救")}"
+        )
+        assertTrue("酒从未生效", hits("的【酒】生效") > 0)
+        assertTrue("火杀从未使用", hits("使用【火杀】") > 0)
+        assertTrue("雷杀从未使用", hits("使用【雷杀】") > 0)
+        assertTrue("兵粮寸断从未生效", hits("跳过摸牌阶段") > 0)
+        assertTrue("藤甲从未生效", hits("的【藤甲】生效") > 0)
+        assertTrue("白银狮子从未触发", hits("失去【白银狮子】") > 0)
+        assertTrue("贯石斧从未发动", hits("发动【贯石斧】") > 0)
+        assertTrue("青龙偃月刀从未发动", hits("发动【青龙偃月刀】") > 0)
+        assertTrue("麒麟弓从未发动", hits("发动【麒麟弓】") > 0)
+        assertTrue("雌雄双股剑从未生效", hits("的【雌雄双股剑】生效") > 0)
+        assertTrue("朱雀羽扇从未发动", hits("发动【朱雀羽扇】") > 0)
+        assertTrue("寒冰剑从未发动", hits("发动【寒冰剑】") > 0)
+        assertTrue("古锭刀从未生效", hits("的【古锭刀】") > 0)
+        assertTrue("铁索连环从未按目标结算", hits("【铁索连环】对") > 0)
+        assertTrue("五谷丰登从未按目标无懈", hits("五谷丰登】对") > 0)
         assertTrue("无懈可击从未打出", hits("无懈可击") > 0)
         assertTrue("锦囊从未被无懈抵消", hits("被【无懈可击】抵消") > 0)
         assertTrue("武圣从未发动", hits("【武圣】") > 0)
@@ -114,6 +135,17 @@ class EngineSimTest {
                 assertTrue("${diff.name} 难度从未使用无懈可击", seen.any { it.contains("打出【无懈可击】") })
             }
         }
+    }
+
+    @Test
+    fun deckIsComplete() {
+        val deck = com.sanguo.card.core.buildDeck()
+        assertEquals("牌堆张数", 154, deck.size)
+        assertEquals("【杀】总数（普通+火+雷）", 44, deck.count { com.sanguo.card.core.isShaName(it.name) })
+        val missing = deck.map { it.name }.distinct().filter {
+            com.sanguo.card.core.META[it] == null || com.sanguo.card.core.cardDesc(it).isBlank()
+        }
+        assertTrue("以下牌缺少定义或说明: $missing", missing.isEmpty())
     }
 
     @Test
