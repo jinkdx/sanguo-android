@@ -57,6 +57,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1011,16 +1013,18 @@ private fun HandRow(
 private fun HandCard(card: Card, enabled: Boolean, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(7.dp)
     val lift by animateDpAsState(if (selected) (-10).dp else 0.dp, label = "lift")
+    val isSelected = selected
     Box(
         modifier = Modifier
             .offset(y = lift)
             .width(62.dp)
             .height(88.dp)
             .alpha(if (enabled) 1f else 0.45f)
-            .shadow(if (selected) 8.dp else 2.dp, shape)
+            .shadow(if (isSelected) 8.dp else 2.dp, shape)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Color(0xFFF5EFE2), Color(0xFFDED3BB))))
-            .border(if (selected) 2.dp else 1.dp, if (selected) Gold else Color(0xFFB8A98A), shape)
+            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) Gold else Color(0xFFB8A98A), shape)
+            .semantics { this.selected = isSelected }
             .testTag("hand")
             .then(if (enabled) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 4.dp, vertical = 5.dp),
@@ -1114,13 +1118,13 @@ private fun ActionBar(
                         } else null
                         if (match != null) {
                             val names = pickedSeats.mapNotNull { state.players.getOrNull(it)?.name }.joinToString("、")
-                            val label = if (card.name == "铁索连环") "连 $names" else "对 $names 出【${match.asName.ifEmpty { card.name }}】"
+                            val label = if (card.name == "铁索连环") "使用【铁索连环】→ $names" else "对 $names 出【${match.asName.ifEmpty { card.name }}】"
                             Btn(label, BtnStyle.TARGET, tag = "btn-target") { submit(Action.PlayCard(selected, match.targets, match.asName)) }
                         }
                         if (pickedSeats.size < maxPick) {
                             Text(
                                 if (pickedSeats.isEmpty()) "点发绿光的座位卡选择目标（最多 $maxPick 人）"
-                                else "可再点一名座位一起结算（已选 ${pickedSeats.size}/$maxPick）",
+                                else "已选 ${pickedSeats.size}/$maxPick：点上方按钮直接使用，或再点一名座位一起结算",
                                 color = Dim, fontSize = 12.sp,
                             )
                         }

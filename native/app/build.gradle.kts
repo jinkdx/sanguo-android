@@ -13,8 +13,8 @@ android {
         applicationId = "com.sanguo.card"
         minSdk = 23
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.8.0"
+        versionCode = 14
+        versionName = "0.8.1"
     }
 
     // 签名信息不写进仓库：优先读本地 native/local-signing.properties（已 gitignore），

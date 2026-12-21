@@ -76,25 +76,30 @@ class NativeFlowTest {
             if (disc.isNotEmpty()) {
                 val txt = disc.first().config[SemanticsProperties.Text].joinToString("") { it.text }
                 val count = Regex("请弃 (\\d+) 张").find(txt)?.groupValues?.get(1)?.toInt() ?: 1
-                // 手牌超过 6 张时 LazyRow 只渲染可见项，需要滑动才能点到后面的牌
-                val picked = mutableSetOf<String>()
+                // 弃牌：读提示里的「已选 M」并利用手牌的 selected 语义，点一张未选中的牌（必要时滑动），选够后自动提交
                 var guard = 0
-                while (picked.size < count && guard++ < 20) {
-                    val nodes = rule.onAllNodesWithTag("hand").fetchSemanticsNodes()
-                    var clicked = false
-                    for (i in nodes.indices) {
-                        val label = nodes[i].config[SemanticsProperties.Text].joinToString("") { it.text }
-                        if (picked.add(label)) {
-                            rule.onAllNodesWithTag("hand")[i].performClick()
-                            rule.waitForIdle()
-                            clicked = true
-                            break
-                        }
-                    }
-                    if (!clicked) {
-                        rule.onAllNodesWithTag("hand")[0].performTouchInput { swipeLeft() }
+                while (guard++ < 60) {
+                    val now = rule.onAllNodesWithText("请弃", substring = true).fetchSemanticsNodes()
+                    if (now.isEmpty()) break
+                    val t = now.first().config[SemanticsProperties.Text].joinToString("") { it.text }
+                    val sel = Regex("已选 (\\d+)").find(t)?.groupValues?.get(1)?.toInt() ?: 0
+                    if (sel >= count) {
+                        advance(300)
                         rule.waitForIdle()
+                        continue
                     }
+                    val nodes = rule.onAllNodesWithTag("hand").fetchSemanticsNodes()
+                    val idx = nodes.indexOfFirst { n ->
+                        val isSel = runCatching { n.config[SemanticsProperties.Selected] }.getOrNull() == true
+                        val label = runCatching { n.config[SemanticsProperties.Text] }.getOrNull()
+                        !isSel && label != null
+                    }
+                    if (idx >= 0) {
+                        rule.onAllNodesWithTag("hand")[idx].performClick()
+                    } else {
+                        rule.onAllNodesWithTag("hand")[0].performTouchInput { swipeLeft() }
+                    }
+                    rule.waitForIdle()
                 }
                 discards++
                 continue

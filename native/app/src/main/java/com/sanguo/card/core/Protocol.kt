@@ -28,6 +28,8 @@ data class RespondRequest(
     /** 判定改判上下文：当前判定牌的花色与点数（judgeSuit 为 Suit.name，judgeRank 1~13） */
     val judgeSuit: String = "",
     val judgeRank: Int = 0,
+    /** 无懈可击询问：当前锦囊是否已被抵消（true 表示这次打出无懈是「反制」，让锦囊重新生效） */
+    val negated: Boolean = false,
 ) : Request
 data class DiscardRequest(val count: Int, val cards: List<Int>, val prompt: String = "") : Request
 data class PickRequest(val prompt: String, val targetId: Int, val options: List<PickOption>) : Request

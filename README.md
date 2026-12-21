@@ -1,4 +1,4 @@
-# 三国卡牌 · 单机离线版（v0.8.0）
+# 三国卡牌 · 单机离线版（v0.8.1）
 
 三国题材身份局卡牌对战，5 人局（1 主公 / 1 忠臣 / 2 反贼 / 1 内奸），你坐主公位，四名 AI 陪打。
 全部逻辑跑在本地，无网络请求、无账号、无后端。
@@ -9,9 +9,9 @@
 
 | 版本 | 产物 | 技术 |
 |---|---|---|
-| **原生版 v0.8.0（推荐）** | `dist-apk/sanguo-card-native-v0.8.0.apk` | Kotlin + Jetpack Compose，不依赖 WebView |
+| **原生版 v0.8.1（推荐）** | `dist-apk/sanguo-card-native-v0.8.1.apk` | Kotlin + Jetpack Compose，不依赖 WebView |
 | WebView 版 v0.1.0 | `dist-apk/sanguo-card-v0.1.0.apk`（77 KB） | 单文件 HTML 套 WebView 壳 |
-| 原生版 v0.7.4（旧） | `dist-apk/sanguo-card-native-v0.7.4.apk` | v0.8.0 可直接覆盖安装 |
+| 原生版 v0.8.0（旧） | `dist-apk/sanguo-card-native-v0.8.0.apk` | v0.8.1 可直接覆盖安装 |
 | 原生版 v0.4.1（旧） | `dist-apk/sanguo-card-native-v0.4.1.apk`（6.2 MB） | v0.5.0 可直接覆盖安装 |
 | 原生版 v0.4.0（旧） | `dist-apk/sanguo-card-native-v0.4.0.apk`（6.2 MB） | v0.4.1 可直接覆盖安装 |
 | 原生版 v0.3.0（旧） | `dist-apk/sanguo-card-native-v0.3.0.apk`（6.2 MB） | 同上 |
@@ -62,6 +62,13 @@ JAVA_HOME=~/jdk/jdk-17.0.21.1+2 ANDROID_HOME=~/android-sdk ./gradlew assembleRel
 # NativeUiTest：Robolectric 启动 MainActivity，首页 → 玩法说明 → 牌桌，断言关键节点并截图
 # NativeFlowTest：只点界面按钮，从首页「开始对局」一路打到结算弹层
 ```
+
+### v0.8.1 修复（铁索连环 / 无懈可击询问）
+
+- 修复：自己使用【铁索连环】等锦囊时，如果手里有【无懈可击】，引擎会先问自己「是否用无懈可击抵消」，看起来像牌用不出去；现在锦囊未被抵消时只询问其他角色，被抵消后才询问（含使用者）是否反制
+- 【铁索连环】多选目标的操作更明确：选中手牌 → 点座位（金色「已选为目标」）→ 点下方「使用【铁索连环】→ 某某」按钮直接结算，或再点一名座位连两人；提示文字同步更新
+- AI 学会在己方锦囊被抵消后主动用【无懈可击】反制
+- 新增 Robolectric 回归测试 `TieSuoUiTest`：主公手握铁索连环 + 无懈可击，多选两名目标后应直接连环两人并回到出牌阶段
 
 ### v0.8.0 改进（标准牌池补齐，104 → 154 张）
 

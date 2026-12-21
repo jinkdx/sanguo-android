@@ -444,7 +444,10 @@ class Ai(
         val hard = difficulty == Difficulty.HARD
         val goodThreshold = if (hard) 0.15 else 0.3
         val allyThreshold = if (hard) -0.05 else -0.15
-        return when (req.trickCard) {
+        // 锦囊已被抵消：此时打出无懈可击是「反制」，让锦囊重新生效——只有原本不想抵消它时才值得反制
+        val restore = req.negated
+        if (restore && user.id == me.id) return true
+        val base = when (req.trickCard) {
             "无中生有" -> hostile(ctx, user) > goodThreshold
             "五谷丰登" -> target != null && target.id != me.id && hostile(ctx, target) > goodThreshold
             "铁索连环" -> target != null && !target.chained && hostile(ctx, user) > goodThreshold &&
@@ -460,6 +463,8 @@ class Ai(
             }
             else -> false
         }
+        // 已被抵消时：原本不想抵消的锦囊（友方受益 / 敌方受损）就反制让它重新生效
+        return if (restore) !base else base
     }
 
     private fun discard(me: PlayerView, req: DiscardRequest): Action {

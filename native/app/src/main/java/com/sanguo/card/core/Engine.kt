@@ -926,7 +926,9 @@ class Game(val seed: Int, private val agents: List<Agent>) {
         var negated = false
         while (true) {
             var played = false
-            val order = listOf(user) + othersFrom(user)
+            // 锦囊尚未被抵消时：只询问其他角色（不会问使用者要不要抵消自己的牌）；
+            // 已被抵消后才询问所有人（含使用者）是否反制，让锦囊重新生效
+            val order = if (!negated) othersFrom(user) else listOf(user) + othersFrom(user)
             for (q in order) {
                 if (!q.alive) continue
                 val cards = q.hand.filter { it.name == "无懈可击" }
@@ -934,7 +936,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                 val reason = if (!negated) {
                     "${user.name} 使用【${trick.name}】" + (target?.let { " → ${it.name}" } ?: "") + "，是否用【无懈可击】抵消？"
                 } else {
-                    "是否再用【无懈可击】反制，让【${trick.name}】重新生效？"
+                    "【${trick.name}】已被【无懈可击】抵消，是否再用【无懈可击】反制，让它重新生效？"
                 }
                 val actions = cards.map { RespondOption(RespondKind.CARD, it.uid) } + RespondOption(RespondKind.PASS)
                 val ans = ask(
@@ -942,6 +944,7 @@ class Game(val seed: Int, private val agents: List<Agent>) {
                     RespondRequest(
                         "无懈可击", reason, actions = actions,
                         trickUser = user.id, trickTarget = target?.id ?: -1, trickCard = trick.name,
+                        negated = negated,
                     )
                 )
                 if (ans is Action.RespondCard) {
