@@ -140,7 +140,7 @@ class EngineSimTest {
     @Test
     fun deckIsComplete() {
         val deck = com.sanguo.card.core.buildDeck()
-        assertEquals("牌堆张数", 154, deck.size)
+        assertEquals("牌堆张数", 155, deck.size)
         assertEquals("【杀】总数（普通+火+雷）", 44, deck.count { com.sanguo.card.core.isShaName(it.name) })
         val missing = deck.map { it.name }.distinct().filter {
             com.sanguo.card.core.META[it] == null || com.sanguo.card.core.cardDesc(it).isBlank()

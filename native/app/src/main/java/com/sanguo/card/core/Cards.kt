@@ -1,6 +1,6 @@
 package com.sanguo.card.core
 
-// 牌堆定义：v0.8.0 起 154 张标准+军争常用牌池（酒 / 火杀 / 雷杀 / 兵粮寸断 / 藤甲 / 白银狮子 / 仁王盾 / 多把标准武器）
+// 牌堆定义：v0.9.0 起 155 张标准+军争常用牌池（含丈八蛇矛）
 
 enum class Suit(val symbol: String, val red: Boolean) {
     SPADE("♠", false), HEART("♥", true), CLUB("♣", false), DIAMOND("♦", true)
@@ -45,6 +45,7 @@ val META: Map<String, CardMeta> = mapOf(
     "青龙偃月刀" to CardMeta(CardKind.EQUIP, Slot.WEAPON, range = 3),
     "方天画戟" to CardMeta(CardKind.EQUIP, Slot.WEAPON, range = 4),
     "麒麟弓" to CardMeta(CardKind.EQUIP, Slot.WEAPON, range = 5),
+    "丈八蛇矛" to CardMeta(CardKind.EQUIP, Slot.WEAPON, range = 3),
     "朱雀羽扇" to CardMeta(CardKind.EQUIP, Slot.WEAPON, range = 4),
     "八卦阵" to CardMeta(CardKind.EQUIP, Slot.ARMOR),
     "仁王盾" to CardMeta(CardKind.EQUIP, Slot.ARMOR),
@@ -86,7 +87,7 @@ private val PLAN: List<Pair<String, Int>> = listOf(
     "借刀杀人" to 2, "五谷丰登" to 2, "铁索连环" to 6, "火攻" to 3, "兵粮寸断" to 2,
     "乐不思蜀" to 3, "闪电" to 2,
     "诸葛连弩" to 2, "青釭剑" to 1, "雌雄双股剑" to 1, "寒冰剑" to 1, "古锭刀" to 1,
-    "贯石斧" to 1, "青龙偃月刀" to 1, "方天画戟" to 1, "麒麟弓" to 1, "朱雀羽扇" to 1,
+    "贯石斧" to 1, "青龙偃月刀" to 1, "方天画戟" to 1, "麒麟弓" to 1, "朱雀羽扇" to 1, "丈八蛇矛" to 1,
     "八卦阵" to 2, "仁王盾" to 1, "藤甲" to 2, "白银狮子" to 1,
     "的卢" to 2, "赤兔" to 2,
 )
@@ -122,6 +123,7 @@ private val SUIT_BIAS: Map<String, List<Suit>> = mapOf(
     "青龙偃月刀" to listOf(Suit.SPADE),
     "方天画戟" to listOf(Suit.DIAMOND),
     "麒麟弓" to listOf(Suit.HEART),
+    "丈八蛇矛" to listOf(Suit.SPADE),
     "朱雀羽扇" to listOf(Suit.DIAMOND),
     "八卦阵" to listOf(Suit.SPADE, Suit.CLUB),
     "仁王盾" to listOf(Suit.CLUB),
@@ -185,6 +187,7 @@ val CARD_DESC: Map<String, String> = mapOf(
     "青龙偃月刀" to "武器，攻击范围 3：使用的【杀】被【闪】抵消时，可立即对同一目标再使用一张【杀】。",
     "方天画戟" to "武器，攻击范围 4：使用的【杀】若是你的最后一张手牌，可额外选择至多两个目标。",
     "麒麟弓" to "武器，攻击范围 5：使用【杀】对目标造成伤害时，可弃置其坐骑（+1 马或 -1 马）。",
+    "丈八蛇矛" to "武器，攻击范围 3：你可以将两张手牌当【杀】使用或打出（点「发动【丈八蛇矛】」或按提示选两张牌）。",
     "朱雀羽扇" to "武器，攻击范围 4：你可以将普通【杀】当【火杀】使用。",
     "八卦阵" to "防具：需要打出【闪】时可先判定，红色即视为打出一张【闪】。",
     "仁王盾" to "防具：黑色的【杀】对你无效。",

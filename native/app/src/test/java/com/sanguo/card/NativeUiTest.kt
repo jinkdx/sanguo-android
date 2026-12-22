@@ -3,7 +3,9 @@ package com.sanguo.card
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -14,9 +16,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Duration
 
 /** 无模拟器的 Compose 渲染验证：首页 → 玩法说明 → 牌桌，断言关键节点并截图落盘 */
 @RunWith(RobolectricTestRunner::class)
@@ -73,6 +77,20 @@ class NativeUiTest {
         val hasStart = rule.onAllNodesWithText("开始对局").fetchSemanticsNodes().isNotEmpty()
         rule.onNodeWithText(if (hasStart) "开始对局" else "继续上局").performScrollTo().performClick()
         rule.waitForIdle()
+        // 主公随机到张辽/甄姬/诸葛亮时，开局会先弹出突袭 / 洛神 / 观星这类准备或摸牌阶段的选择，先处理掉进入出牌阶段
+        fun tagCount(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+        var guard = 0
+        while (tagCount("btn-end") == 0 && guard++ < 15) {
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
+            rule.waitForIdle()
+            when {
+                tagCount("btn-pass") > 0 -> rule.onAllNodesWithTag("btn-pass")[0].performClick()
+                tagCount("btn-pick") > 0 -> rule.onAllNodesWithTag("btn-pick")[0].performClick()
+                tagCount("btn-skill-confirm") > 0 -> rule.onAllNodesWithTag("btn-skill-confirm")[0].performClick()
+                else -> {}
+            }
+            rule.waitForIdle()
+        }
         rule.onNodeWithText("结束出牌").assertExists()
         rule.onNodeWithText("你").assertExists()
         rule.onNodeWithText("出牌阶段：点手牌→再点目标").assertExists()

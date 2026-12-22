@@ -167,8 +167,13 @@ fun GameScreen(vm: GameViewModel) {
             val h = when {
                 eff == "杀" -> {
                     val d = distanceOf(me, p, state.players)
-                    if (d <= range) null else "距离 $d · 范围 $range"
+                    when {
+                        p.general == General.ZHUGE_LIANG && p.hand.isEmpty() -> "空城（无手牌）"
+                        d <= range -> null
+                        else -> "距离 $d · 范围 $range"
+                    }
                 }
+                eff == "决斗" -> if (p.general == General.ZHUGE_LIANG && p.hand.isEmpty()) "空城（无手牌）" else null
                 eff == "顺手牵羊" -> {
                     val d = distanceOf(me, p, state.players)
                     when {
@@ -563,7 +568,10 @@ private fun AvatarBadge(g: com.sanguo.card.core.General, size: Int = 28) {
             .border(1.dp, Gold.copy(alpha = 0.55f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(g.label.take(1), color = Color(0xFFF7F1E3), fontSize = (size * 0.48f).sp, fontWeight = FontWeight.Bold)
+        Text(
+            when (g.label) { "夏侯惇" -> "惇"; "诸葛亮" -> "亮"; "司马懿" -> "懿"; "黄月英" -> "月"; else -> g.label.take(1) },
+            color = Color(0xFFF7F1E3), fontSize = (size * 0.48f).sp, fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -1182,7 +1190,13 @@ private fun ActionBar(
                     Btn(label, BtnStyle.OK, tag = "btn-use") { submit(Action.RespondCard(card.uid, opt.asName)) }
                 }
                 if (req.actions.any { it.kind == RespondKind.SKILL }) {
-                    Btn("发动【${req.need}】", BtnStyle.OK, tag = "btn-skill-confirm") { submit(Action.RespondCard(-1)) }
+                    val skillLabel = when {
+                        req.need == "杀" && req.trickCard == "激将" -> "发动【激将】（蜀势力代出【杀】）"
+                        req.need == "杀" -> "发动【丈八蛇矛】：两张手牌当【杀】"
+                        req.need == "刚烈" -> "弃两张手牌（避免伤害）"
+                        else -> "发动【${req.need}】"
+                    }
+                    Btn(skillLabel, BtnStyle.OK, tag = "btn-skill-confirm") { submit(Action.RespondCard(-1)) }
                 }
                 if (req.actions.any { it.kind == RespondKind.BAGUA }) {
                     Btn("发动【八卦阵】判定", BtnStyle.GHOST, tag = "btn-bagua") { submit(Action.Bagua) }

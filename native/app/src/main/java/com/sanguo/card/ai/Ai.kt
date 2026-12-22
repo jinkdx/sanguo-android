@@ -35,6 +35,7 @@ private val VALUE: Map<String, Double> = mapOf(
     "藤甲" to 4.2, "白银狮子" to 3.8, "仁王盾" to 4.0,
     "贯石斧" to 3.6, "青龙偃月刀" to 3.6, "方天画戟" to 3.4, "麒麟弓" to 3.4,
     "雌雄双股剑" to 3.4, "朱雀羽扇" to 3.2, "寒冰剑" to 3.2, "古锭刀" to 3.4,
+    "丈八蛇矛" to 3.4,
 )
 
 private fun dist(state: GameState, a: PlayerView, b: PlayerView): Int {
@@ -242,6 +243,23 @@ class Ai(
             }
         }
         if (best != null) return if (best.recast) Action.Recast(best.cardId) else Action.PlayCard(best.cardId, best.targets, best.asName)
+        // 刘备【仁德】：受伤且有友军时，把两张最不值钱的牌送过去回血
+        val rende = req.skills.firstOrNull { it.id == "仁德" }
+        if (rende != null && me.hp < me.maxHp && me.hand.size >= 2 &&
+            ctx.state.players.any { it.alive && it.id != me.id && hostile(ctx, it) < -0.15 }
+        ) return Action.UseSkill(rende.id)
+        // 丈八蛇矛：手里没【杀】但够两张牌、攻击范围内有敌人时，两张手牌当【杀】
+        val zb = req.skills.firstOrNull { it.id == "丈八蛇矛" }
+        if (zb != null) {
+            val enemy = ctx.state.players.filter {
+                it.alive && it.id != me.id && hostile(ctx, it) > 0.2 && dist(ctx.state, me, it) <= 3 &&
+                    !(it.general == com.sanguo.card.core.General.ZHUGE_LIANG && it.hand.isEmpty())
+            }.maxByOrNull { hostile(ctx, it) + if (it.hp <= 1) 0.5 else 0.0 }
+            if (enemy != null && me.hand.size >= 2) {
+                val low2 = me.hand.sortedBy { VALUE[it.name] ?: 2.0 }.take(2).sumOf { VALUE[it.name] ?: 2.0 }
+                if (low2 <= 6.5 || enemy.hp <= 1) return Action.UseSkill(zb.id)
+            }
+        }
         // 没牌可出时考虑卖血摸牌：苦肉（简单难度只在高血量时用，普通/困难血 ≥ 2 就用）
         val kurou = req.skills.firstOrNull { it.id == "苦肉" }
         if (kurou != null && me.hp >= if (difficulty == Difficulty.EASY) 3 else 2) return Action.UseSkill(kurou.id)
@@ -346,7 +364,7 @@ class Ai(
             "乐不思蜀" -> if (tgt == null) 0.0 else if (h > 0.2) 2.5 + h * 3 else -4.0
             "闪电" -> 0.6
             "诸葛连弩" -> if (me.equips[Slot.WEAPON] != null) 3.5 else 4.5
-            "青釭剑", "贯石斧", "青龙偃月刀", "方天画戟", "麒麟弓", "雌雄双股剑", "朱雀羽扇", "寒冰剑", "古锭刀" ->
+            "青釭剑", "贯石斧", "青龙偃月刀", "方天画戟", "麒麟弓", "雌雄双股剑", "朱雀羽扇", "寒冰剑", "古锭刀", "丈八蛇矛" ->
                 if (me.equips[Slot.WEAPON] != null) 2.6 else 3.8
             "八卦阵" -> if (me.equips[Slot.ARMOR] != null) 1.0 else 5.0
             "藤甲" -> if (me.equips[Slot.ARMOR] != null) 1.0 else 4.4
@@ -385,12 +403,49 @@ class Ai(
             }
             return if (ok) Action.RespondCard(skill.cardId) else Action.Pass
         }
+        // 张辽【突袭】：有其他角色有手牌时，用「偷牌」代替摸牌
+        if (req.need == "突袭") {
+            val skill = playable.firstOrNull { it.kind == RespondKind.SKILL } ?: return Action.Pass
+            val targets = state.players.filter { it.alive && it.id != me.id && it.hand.isNotEmpty() }
+            val enemies = targets.count { hostile(ctx, it) > 0.1 }
+            val ok = targets.size >= 2 || enemies >= 1
+            return if (ok) Action.RespondCard(skill.cardId) else Action.Pass
+        }
+        // 甄姬【洛神】：黑色牌已到手，继续判定稳赚
+        if (req.need == "洛神") {
+            val skill = playable.firstOrNull { it.kind == RespondKind.SKILL } ?: return Action.Pass
+            return Action.RespondCard(skill.cardId)
+        }
+        // 夏侯惇【刚烈】：弃两张牌还是吃 1 点伤害
+        if (req.need == "刚烈") {
+            val skill = playable.firstOrNull { it.kind == RespondKind.SKILL } ?: return Action.Pass
+            val low2 = me.hand.sortedBy { VALUE[it.name] ?: 2.0 }.take(2).sumOf { VALUE[it.name] ?: 2.0 }
+            return if (me.hp <= 1 || low2 <= 4.5) Action.RespondCard(skill.cardId) else Action.Pass
+        }
         if (req.need == "闪") {
+            val cards = playable.filter { it.kind == RespondKind.CARD }
+            if (cards.isNotEmpty()) {
+                // 真【闪】优先；转化牌（倾国 / 龙胆）挑最不值钱的一张
+                val best = cards.minByOrNull {
+                    (if (it.asName.isNotEmpty()) 10.0 else 0.0) + (VALUE[me.hand.firstOrNull { c -> c.uid == it.cardId }?.name] ?: 2.0)
+                }!!
+                return Action.RespondCard(best.cardId, best.asName)
+            }
             val a = playable[0]
             return if (a.kind == RespondKind.BAGUA) Action.Bagua else Action.RespondCard(a.cardId, a.asName)
         }
         if (req.need == "杀") {
             val a = playable[0]
+            // 技能出杀：激将（蜀势力代出）/ 丈八蛇矛（两张手牌当杀）
+            if (a.kind == RespondKind.SKILL) {
+                if (req.trickCard == "激将") {
+                    val lord = state.players.getOrNull(req.trickUser) ?: return Action.Pass
+                    return if (hostile(ctx, lord) < 0.05) Action.RespondCard(a.cardId) else Action.Pass
+                }
+                if (req.trickCard == "青龙偃月刀" || req.trickCard == "借刀杀人") return Action.Pass
+                val low2 = me.hand.sortedBy { VALUE[it.name] ?: 2.0 }.take(2).sumOf { VALUE[it.name] ?: 2.0 }
+                return if (low2 <= 7.0 || me.hp <= 1) Action.RespondCard(a.cardId) else Action.Pass
+            }
             // 青龙偃月刀：被闪抵消后是否追击同一目标
             if (req.trickCard == "青龙偃月刀") {
                 val tgt = state.players.getOrNull(req.trickTarget) ?: return Action.Pass
@@ -473,6 +528,54 @@ class Ai(
     }
 
     private fun pick(ctx: Ctx, req: PickRequest): Action {
+        val me = ctx.me
+        // 诸葛亮【观星】：好牌留顶，废牌放底
+        if (req.prompt.startsWith("【观星】")) {
+            val name = req.options.firstOrNull()?.cardName ?: ""
+            val want = if ((VALUE[name] ?: 2.0) >= 2.4) "top" else "bottom"
+            return Action.Pick(req.options.firstOrNull { it.id == want }?.id ?: req.options.firstOrNull()?.id ?: "top")
+        }
+        // 张辽【突袭】：优先拿敌人、手牌多的人，没有值得拿的就跳过第二张
+        if (req.prompt.startsWith("【突袭】")) {
+            val pids = req.options.filter { it.id.startsWith("pid:") }
+            val scored = pids.mapNotNull { o ->
+                val q = ctx.state.players.getOrNull(o.id.removePrefix("pid:").toIntOrNull() ?: -1) ?: return@mapNotNull null
+                q to (hostile(ctx, q) * 3.0 + q.hand.size * 0.15)
+            }
+            val best = scored.maxByOrNull { it.second }
+            if (best != null && (best.second > 0.35 || req.options.none { it.id == "skip" })) return Action.Pick("pid:${best.first.id}")
+            return Action.Pick(req.options.firstOrNull { it.id == "skip" }?.id ?: pids.firstOrNull()?.id ?: req.options[0].id)
+        }
+        // 郭嘉【遗计】：优先把牌交给队里最需要的人（血少 / 手牌少），否则自己留着
+        if (req.prompt.startsWith("【遗计】")) {
+            val ally = req.options.filter { it.id.startsWith("pid:") }.mapNotNull { o ->
+                ctx.state.players.getOrNull(o.id.removePrefix("pid:").toIntOrNull() ?: -1)
+            }.filter { hostile(ctx, it) < -0.15 }.minByOrNull { it.hp * 2 + it.hand.size }
+            return Action.Pick(if (ally != null) "pid:${ally.id}" else "self")
+        }
+        // 刘备【仁德】：选友军为目标，送最不值钱的两张牌，然后点完成
+        if (req.prompt.startsWith("【仁德】")) {
+            if (req.options.any { it.id == "done" }) {
+                val given = Regex("已选 (\\d+) 张").find(req.prompt)?.groupValues?.get(1)?.toInt() ?: 0
+                if (given < 2) {
+                    val cards = req.options.filter { it.id.startsWith("card:") }
+                    val low = cards.minByOrNull { o -> VALUE[me.hand.firstOrNull { "card:${it.uid}" == o.id }?.name] ?: 2.0 }
+                    if (low != null) return Action.Pick(low.id)
+                }
+                return Action.Pick("done")
+            }
+            val ally = req.options.filter { it.id.startsWith("pid:") }.mapNotNull { o ->
+                ctx.state.players.getOrNull(o.id.removePrefix("pid:").toIntOrNull() ?: -1)
+            }.minByOrNull { hostile(ctx, it) * 3.0 + it.hp * 0.2 }
+            return Action.Pick(ally?.let { "pid:${it.id}" } ?: req.options[0].id)
+        }
+        // 丈八蛇矛：选最有敌意的目标
+        if (req.prompt.startsWith("【丈八蛇矛】")) {
+            val tgt = req.options.filter { it.id.startsWith("pid:") }.mapNotNull { o ->
+                ctx.state.players.getOrNull(o.id.removePrefix("pid:").toIntOrNull() ?: -1)
+            }.maxByOrNull { hostile(ctx, it) + if (it.hp <= 1) 0.5 else 0.0 }
+            return Action.Pick(tgt?.let { "pid:${it.id}" } ?: req.options[0].id)
+        }
         // 五谷丰登：亮出的牌按价值挑最好的
         if (req.options.any { it.cardName.isNotEmpty() }) {
             val best = req.options.maxByOrNull { VALUE[it.cardName] ?: 2.0 } ?: req.options[0]
